@@ -1,0 +1,47 @@
+# Local tools, model data and private runtime logs
+/models/
+/logs/
+/llama-vulkan/
+/opencode.exe
+*.gguf
+*.log
+*.exe
+*.dll
+.env
+.env.*
+/opencode.json
+/opencode.jsonc
+# Release archives are attached to a GitHub Release, not committed.
+/LAIS-v*.zip
+/LAIS-v*.zip.sha256
+/apogee.exe
+/crush.exe
+/catalog.json
+/storage.json
+/.lais-storage.lock
+/.lais-*
+/crushrc
+
+# Local assets and state; never commit a live tools directory.
+/cache/
+*.bin
+*.part
+*.sha256.part
+*.events.jsonl
+*.gguf.sha256
+*.bin.sha256
+/.apogee/
+/.apogee-night/
+/.opencode/
+/.crush/
+/.night-tmp/
+/scratch/
+/tmp/
+/build/
+/dist/
+/coverage/
+/LAIS-*-local-snapshot.zip
+/LAIS-*-development-archive.zip*
+
+# Private development history: local only, backed up separately.
+/docs/history/

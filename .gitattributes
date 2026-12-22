@@ -1,0 +1,7 @@
+# Keep the CMD launcher in Windows line-ending format on checkout.
+*.cmd text eol=crlf
+*.md text eol=lf
+
+# Defense in depth for Git archive exports; this does not untrack files.
+docs/history export-ignore
+docs/history/** export-ignore
