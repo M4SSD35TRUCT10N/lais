@@ -55,8 +55,8 @@ $ProjectDir = (Get-Location).ProviderPath
 $Utf8 = New-Object Text.UTF8Encoding($false)
 $Api = 'http://127.0.0.1:8080/v1'
 $AliasName = 'blade-coder'
-$WebAgent = 'LAIS-Windows/1.0.0'
-$LaisVersion = '1.0.0'
+$WebAgent = 'LAIS-Windows/1.0.1'
+$LaisVersion = '1.0.1'
 $script:RoundMetrics = @()
 $script:ToolTestPassed = $false
 $Profiles = @{
@@ -1538,7 +1538,7 @@ function Invoke-LaisSyncCommand($Opt,[string]$Root) {
 
 function Show-LaisHelp {
     Write-Host @'
-LAIS 1.0.0  |  Local Artificial Intelligence Starter  |  Windows x64
+LAIS 1.0.1  |  Local Artificial Intelligence Starter  |  Windows x64
   lais setup ["D:\KI Tools"] [--plan]    Zentralen Pfad setzen, Tools auswaehlen
   lais update [llama|opencode|apogee|crush] [--check|--plan]
              (aktuelle passende Releases, getrennte Bestaetigungen)

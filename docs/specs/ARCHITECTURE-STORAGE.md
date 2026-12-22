@@ -1,152 +1,150 @@
-# LAIS – Storage Tiering (1.0.0)
+# LAIS — Storage tiering (1.0.x)
 
-**Stand:** 22.12.2026 · Implementierungsstand 1.0.0 (basierend auf RC4).
-**Autoritative Anforderungen:** genehmigter adaptiver Entwurf; historisch LAIS-0.6.0-TASK.md.
-Die alte RC1-Grenze von 50 dezimalen GB und drei Modell-Slots ist aufgehoben.
+[Deutsch](ARCHITECTURE-STORAGE.de.md)
 
-## Laufzeit und Tiers
+**Date:** 22 December 2026 · implementation 1.0.0 (based on RC4), unchanged in 1.0.1.
+**Authoritative requirements:** approved adaptive design; historical LAIS-0.6.0-TASK.md.
+The old RC1 limit of 50 decimal GB and three model slots is superseded.
 
-Tier 0 ist die Modellplatzierung zur Laufzeit (llama.cpp/Vulkan, explizite GPU-Profile).
-Tier 1 ist das vorhandene lokale Verzeichnis <Tools>/models, Tier 2 das vorhandene lokale
-Wechsellaufwerk, Tier 3 das explizit konfigurierte NAS-Archiv. Es gibt keine automatische
-Verzeichnisumstellung, Kopie, Löschung oder Netzwerkoperation in A/B. Legacy-Anwendungen
-ohne Katalog funktionieren weiterhin.
+## Runtime and tiers
 
-Tier 2 wird über einen zufälligen 32-stelligen Hex-Marker `.lais-tier2-marker` im
-Modellverzeichnis und dessen volumenrelativen Pfad identifiziert. Laufwerksbuchstaben
-sind nicht Teil der Identität. Nur lokale Fixed/Removable-Volumes werden betrachtet.
-Fehlt der Marker, ist Warm offline; mehrere Treffer sind ein Fehler. Hot und Warm
-müssen unterschiedliche Volume-Pfade haben. Reparse-Points werden auf dem Pfad von
-oben nach unten abgelehnt, bevor Nachfahren geöffnet werden. ColdRoot bleibt in
-Phase A/B ein lexikalisch validierter UNC-String. Kein Zugriff, keine Existenzabfrage,
-keine Enumeration. Lokale Windows-Netzlaufwerke sind kein Hot/Warm-Tier.
+Tier 0 is runtime model placement (llama.cpp/Vulkan, explicit GPU profiles).
+Tier 1 is the existing local `<Tools>/models` directory, Tier 2 the existing
+local removable drive, Tier 3 the explicitly configured NAS archive.
+In A/B there is no automatic directory migration, copy, deletion or
+network operation. Legacy usage without a catalogue remains supported.
 
-## Metadaten und Adoption
+Tier 2 is identified via a random 32-character hexadecimal
+`.lais-tier2-marker` in the models directory and its volume-relative path.
+Drive letters are not identity. Only local Fixed/Removable volumes are
+considered. Missing marker means Warm offline; multiple matches are an
+error. Hot and Warm must have different volume paths. Reparse points are
+rejected top-down before opening descendants. In A/B, ColdRoot remains a
+lexically validated UNC string: no access, existence check or enumeration.
+Mapped Windows network drives are not Hot/Warm tiers.
 
-`catalog.json`, Schema 1, enthält stabile IDs, Aliases, die vollständige Dateiliste,
-Backend, Typ, Policy, Registrierungszeit und bei adoptierten Einträgen ein optionales
-Manifest (Name, Role, Bytes, Sha256 pro Datei). Legacy-Metadaten ohne Manifest bleiben
-lesbar, gelten aber nicht als adoptiert. Unbekannte Felder/Schemas, doppelte
-JSON-Member (auch bei ASCII-Unicode-Escapes), unsichere Dateinamen, Kollisionen und
-fehlerhafte Manifest-Einträge werden abgelehnt. Kein Überschreiben bereits erwarteter
-Hashes durch erneute Adoption.
+## Metadata and adoption
 
-`model register` nimmt existierende Dateien in-place nach ausdrücklicher Bestätigung
-auf. `model adopt` ergänzt das Manifest eines bestehenden Metadateneintrags. Die
-kanonische Quelle MUSS in Tier 1 oder Tier 2 vollständig vorhanden sein. Das
-Hauptmodell wird exakt als eine GGUF-Datei oder vollständige Split-GGUF-Gruppe
-validiert. Ein kompatibler MTP-Draft (für Qwen4) und ein projektorspezifischer
-Dateiname werden als separate Rollen erfasst. Whisper ist ein BIN-Asset, kein
-llama-server-Modell. Der Projektor wird in diesem Release nicht durch llama.cpp
-geladen; `--no-mmproj` bleibt erhalten. Hash berechnet aus lokalen Dateibytes,
-keine Aussage über Ursprung/Authentizität des ursprünglichen Modells.
+`catalog.json`, schema 1, contains stable IDs, aliases, complete file list,
+backend, type, policy, registration time and an optional manifest for
+adopted entries (Name, Role, Bytes, Sha256 per file). Legacy metadata
+without manifest is readable but not adopted. Unknown fields/schemas,
+duplicate JSON members (including ASCII Unicode escapes), unsafe filenames,
+collisions and invalid manifest entries are rejected. Re-adoption cannot
+overwrite expected hashes.
 
-Katalogmutationen und verwaltete Startvorgänge verwenden einen exklusiven
-Dateihandle auf `.lais-storage.lock`; ein verbliebener leerer Lock-Dateiname
-bedeutet nicht, dass die Sperre gehalten wird. JSON-Publikation über eine eindeutige
-temporäre Datei im selben Verzeichnis, Flush und Replace/Move. Das setzt ein
-geeignetes lokales Dateisystem und unveränderte Eigentümerschaft voraus. Externe
-Programme werden nicht durch diese Sperre eingeschränkt. Keine Löschberechtigung.
+`model register` registers existing files in place after confirmation.
+`model adopt` adds a manifest to a legacy metadata entry. The canonical
+source MUST be complete on Tier 1 or 2. The main model is validated as
+exactly one GGUF file or a complete split-GGUF group. A compatible MTP
+draft (Qwen4) and projector-specific filename are separate roles.
+Whisper is a BIN asset, not a llama-server model. The projector is not
+loaded by llama.cpp in this release; `--no-mmproj` remains. The local
+file-byte hash says nothing about original model provenance/authenticity.
 
-## Quellwahl
+Catalogue mutations and managed starts use an exclusive file handle
+on `.lais-storage.lock`; a leftover empty lock filename does not mean
+the lock is held. JSON publication uses a unique temporary file in
+the same directory, flush and Replace/Move. Requires a suitable local
+filesystem and unchanged ownership. Unrelated programs are not constrained
+by this lock. It is not deletion authorization.
 
-1. Katalog-ID/Alias (case-insensitive), bekannter Legacy-Key, ggf. eindeutige
-   katalogisierte Hauptdatei. Ein bekannter Katalogeintrag darf nicht still auf
-   einen anderen Cache/Download umgeleitet werden. Unregistrierte Legacy-Namen
-   behalten ihr Verhalten. Qwen4-MTP ist nur mit kompatiblem Draft und dual erlaubt.
-2. Explizites `--tier 1|2` vor Policy. Ein expliziter Einmal-Override ändert
-   keine dauerhafte Policy und keine Schutzregeln. Tier 3 niemals Inferenzquelle.
-3. Fixed: genau zugewiesenes Tier ohne automatischen Fallback; Manual: explizites
-   Tier erforderlich. Persistent: konfigurierte Pflicht-Tiers, lokale Quelle
-   darf bei abwesendem Warm weiterhin starten; fehlende Pflichtkopien werden
-   in storage status angezeigt (Cold bleibt unbekannt). Adaptive: bevorzugte
-   lokale Tiers, danach Hot/Warm; direkter Warm-Start statt Transfer in A/B.
-4. Bei echtem verwaltetem Start werden alle aktuell benötigten Haupt-/Draft-Dateien
-   anhand Länge und vollständigem SHA-256 frisch geprüft. Fehlende oder beschädigte
-   Quellen werden nicht verwendet. Zustand SizeOnly in Plan/Doctor bedeutet
-   ausdrücklich **keine Hashprüfung**. `model verify` prüft auf Anforderung das
-   gesamte Bundle eines lokalen Tiers, auch optionale Dateien; kein gespeicherter
-   dauerhafter Backup-Nachweis. Hashprüfung kostet zusätzlich vollständige
-   Lesezeit; der Zielwert <25 s ist keine Garantie. Ein externer Austausch
-   nach der Prüfung und vor dem nativen Open ist nicht ausgeschlossen.
+## Source selection
 
-## Policy und Nutzung
+1. Catalogue ID/alias (case-insensitive), known legacy key, optionally
+   unique catalogued main filename. A known catalogue entry must not silently
+   redirect to a different cache/download. Unregistered legacy names
+   retain behavior. Qwen4 MTP requires matching draft and dual.
+2. Explicit `--tier 1|2` precedes policy. A one-time override changes
+   neither persistent policy nor protection rules. Tier 3 is never an
+   inference source.
+3. Fixed: assigned tier only, no automatic fallback. Manual: explicit
+   tier required. Persistent: configured required tiers; local startup
+   remains possible when Warm is absent; storage status shows missing
+   required copies (Cold remains unknown). Adaptive: preferred local tiers,
+   then Hot/Warm; direct Warm startup instead of transfer in A/B.
+4. Actual managed start freshly checks length and full SHA-256 of all
+   required main/draft files. Missing or corrupt sources are not used.
+   SizeOnly in plan/doctor explicitly means **no hash verification**.
+   `model verify` verifies the complete bundle in a requested local tier,
+   including optional files; no permanent backup proof is stored. Hashing
+   adds a complete read pass; the target <25 s is not guaranteed. External
+   replacement between verification and native open cannot be ruled out.
 
-`storage.json`, Schema 1, Konfiguration per `storage configure` und anschließend
-bei gestoppten LAIS-Aktivitäten explizit editierbar, enthält:
+## Policy and usage
 
-| Feld | Vorläufiger Standard | Einheit |
+`storage.json`, schema 1, configured with `storage configure` and explicitly
+editable when LAIS activity is stopped, contains:
+
+| Field | Initial default | Unit |
 |---|---:|---|
-| HotReserveGiB | 50 | GiB tatsächlicher Mindestfreiplatz |
-| HotGoalGiB | 80 | GiB angestrebter Freiplatz |
-| HotBudgetGiB | 0 | optionales Budget verwalteter Hot-Dateien; 0=aus |
+| HotReserveGiB | 50 | GiB actual minimum free space |
+| HotGoalGiB | 80 | GiB desired free space |
+| HotBudgetGiB | 0 | optional managed Hot file budget; 0=disabled |
 | MinResidenceHours | 24 | h |
-| PromoteCount | 3 | erfolgreiche Sitzungen |
-| UsageWindowDays | 7 | Tage |
-| HotIdleDays | 3 | Tage |
-| WarmIdleDays | 30 | Tage |
+| PromoteCount | 3 | successful sessions |
+| UsageWindowDays | 7 | days |
+| HotIdleDays | 3 | days |
+| WarmIdleDays | 30 | days |
 
-Pro beobachtetem verwalteten Serverstart wird höchstens ein lokaler
-`managed-ready.json`-Beleg im Sitzungsordner geschrieben, wenn der native
-Ready/Listening-Loghinweis, LAIS-eigener Prozess und Loopback-Listener sowie
-`/health` und `/v1/models` den Erfolg belegen. Kein Zählen einer Anfrage,
-eines Plans oder fremder Server. Bei fehlendem Nachweis kein Beleg. Die letzten
-4096 Sitzungsordner werden für die Nutzungsplanung ausgewertet. Das ist konservativ
-und kann alte Nutzung unterzählen; keine nachträgliche erfundene Nutzungsstatistik.
+At most one local `managed-ready.json` record is written per observed
+managed server start, when native Ready/Listening log evidence, LAIS-owned
+process and loopback listener, and `/health` and `/v1/models` prove success.
+No count for requests, plans or unrelated servers. Without proof, no record.
+The most recent 4096 session directories are evaluated for usage planning.
+This conservative limit may undercount older usage; no retroactively
+invented statistics.
 
-`storage maintain --plan` zeigt beobachtete Dateigrößen, tatsächlichen physischen
-Freiplatz, Reserve-/Ziel-Reclaim in Bytes, optionales verwaltetes Bytebudget,
-LFU/LRU-Reihenfolge (dann ID), Nutzungsfenster und Kandidatengründe. Voraussetzungen
-wie aktuelle unabhängige Backup-Verifikation, Live-Lock und echte Verweildauer
-bleiben offen. Die Registrierungszeit ist nur vorläufige Untergrenze der
-Historie, kein Beweis der Residenz einer späteren Kopie. Unverwaltete Dateien
-werden nie als Reclaim-Kandidaten behandelt. Keine Transfers, keine Eviction.
+`storage maintain --plan` displays observed sizes, actual free space,
+reserve/goal reclaim in bytes, optional managed byte budget, LFU/LRU
+ordering (then ID), usage window and candidate reasons. Prerequisites
+such as fresh independent backup verification, live lock and actual
+residence remain unproven. Registration time is only a provisional lower
+historical bound, not proof of residence of later copies. Unmanaged files
+are never reclaim candidates. No transfers or eviction.
 
-## Phase C: Transaktionen und Pflege
+## Phase C: transactions and maintenance
 
-Die älteren A/B-Einschränkungen oben beschreiben die historische Baseline.
-Seit Phase C gelten folgende Erweiterungen:
+The older A/B limits above describe the historical baseline. Phase C adds:
 
-- `storage.json` Schema 1 zusätzlich mit optionalem ColdMarker (leerer
-  Standard, separat explizit adoptiert) und TransferHeadroomGiB (1 GiB).
-- Vor jeder tatsächlichen Pflege: globale lokale exklusive LAIS-Sperre,
-  erfolgreich abgefragtes natives Prozessinventar, kein Port 8080-Listener,
-  keine bekannten Inferenzprozesse. Wenn Nachweis nicht gelingt: Abbruch.
-- `storage cold-adopt --apply`: explizite NAS-Bestätigung und Root-Marker.
-  Cold ist niemals Teil der gewöhnlichen lokalen Tierauflösung.
-- `sync --archive|--pull|--promote ID --apply`: frische Hashprüfung aller
-  Teile, Quelle aus identifizierten Tiers, tatsächlicher Freiplatz inkl.
-  Headroom und Hot-Reserve/Budget. Vorhandene gleiche Dateien dürfen wiederverwendet
-  werden; abweichende Dateien werden niemals überschrieben.
-- `.lais-txn-ID.json` veröffentlicht vor Staging. Journal enthält Aktion,
-  ID, Manifestfingerprint und UUID-Token. `.lais-stage-TOKEN` auf dem
-  Zielvolume; exakte bekannte Part-Namen, Flush, verifiziertes Move ohne
-  Overwrite. Cold-Sidecars werden ebenfalls lokal gestaged und atomar
-  veröffentlicht. Cold Pull verlangt Sidecar UND tatsächlichen Datei-Hash.
-  Transaktion erst nach vollständiger Prüfung/Publikation abgeschlossen.
-  Solange Pending, darf LAIS die Kopie nicht als Inferenzquelle nutzen.
-- Gleiches Kommando + `--recover` nach Abbruch. Keine freie Wahl von
-  Journalpfaden, kein Überschreiben, keine Löschung unbekannter Inhalte.
-- Residenzbelege pro Bundle/Tier, initial entweder verifizierter Transfer
-  oder explizites `storage observe ID --tier 1|2 --apply` bzw. Maintenance.
-  Neuere Dateizeit invalidiert alten Beleg. Beobachtung ist kein dauerhafter
-  Backup-Nachweis. Ohne Beleg keine automatische Verdrängung.
-- Nutzungsgesteuerte lokale Promotion (adaptive; echte Ready-Sitzungen,
-  Schwelle und Freiplatz); kein Reclaim beim interaktiven Start. Falls
-  eine sichere Promotion nicht gelingt, lokale Warm-Quelle frisch prüfen.
-- `storage maintain --apply` beobachtet/verifiziert/adaptiert, ohne Reclaim.
-  `--reclaim` explizit aktiviert Hot-Reclaim; `--include-cold` erlaubt
-  zusätzlich Warm-Reclaim. LFU, dann LRU, dann ID, Mindestverweildauer
-  und Idle-Schwellen. Kein implizites NAS, kein Cold-Reclaim. Geschützte
-  persistent, fixed und manual Policies bleiben ausgeschlossen.
-- Gezielter Reclaim `storage reclaim ID --tier 1|2 --apply` plus ausdrückliche
-  Bestätigung; vollständiger frischer unabhängiger Backup-Hash und ggf.
-  Sidecar, offene Backup-Reads, Quarantäne, genaue Löschung. Unterbrechung
-  bleibt Pending und braucht explizite Recovery. Keine echte Multi-Datei-
-  ACID-Transaktion über mehrere Dateisysteme; Recovery ist Roll-forward.
-  Keine Zwangs-Eviction, wenn das Reserveziel nicht sicher erreichbar ist.
-  HotGoalGiB bleibt Planungshinweis; Idle-Kandidaten dürfen bei explizitem
-  Reclaim auch ohne Speicherdruck entfernt werden.
+- Optional ColdMarker in schema 1 (empty by default, explicitly adopted
+  separately) and TransferHeadroomGiB (1 GiB).
+- Before any actual maintenance: global local exclusive LAIS lock,
+  successful native process inventory, no port 8080 listener and no known
+  inference processes. If proof fails, abort.
+- `storage cold-adopt --apply`: explicit NAS confirmation and root marker.
+  Cold is never part of ordinary local tier resolution.
+- `sync --archive|--pull|--promote ID --apply`: fresh hash checks of all
+  parts, sources in identified tiers, actual free space including headroom
+  and Hot reserve/budget. Identical existing files may be reused;
+  differing files are never overwritten.
+- `.lais-txn-ID.json` is published before staging. Journal contains action,
+  ID, manifest fingerprint and UUID token. `.lais-stage-TOKEN` on target
+  volume; exact known part names, flush, verified Move without overwrite.
+  Cold sidecars are also staged and atomically published. Cold Pull requires
+  sidecar AND actual file hash. Transaction completes only after full
+  verification/publication. A Pending copy cannot serve as an inference source.
+- Same command plus `--recover` after interruption. No arbitrary journal
+  paths, overwriting or deletion of unknown contents.
+- Residence evidence per bundle/tier, initially verified transfer or
+  explicit `storage observe ID --tier 1|2 --apply` or maintenance.
+  Newer file timestamp invalidates old evidence. Observation is not
+  permanent backup proof. No automatic eviction without evidence.
+- Usage-driven local promotion (adaptive; actual Ready sessions, threshold
+  and free space); no reclaim during interactive startup. If safe promotion
+  fails, freshly verify local Warm source.
+- `storage maintain --apply` observes, verifies and adapts without reclaim.
+  Explicit `--reclaim` enables Hot reclaim; `--include-cold` additionally
+  permits Warm reclaim. LFU, then LRU, then ID; minimum residence and idle
+  thresholds. No implicit NAS, no Cold reclaim. Protected persistent,
+  fixed and manual policies remain excluded.
+- Targeted reclaim `storage reclaim ID --tier 1|2 --apply` plus confirmation:
+  fresh full independent backup hash and sidecar where applicable, open
+  backup reads, quarantine, exact deletion. Interruptions remain Pending
+  and require explicit recovery. No true multi-file ACID transaction over
+  multiple filesystems; recovery is roll-forward. No forced eviction if
+  reserve goal cannot safely be reached. HotGoalGiB is a planning hint;
+  explicit reclaim may remove idle candidates even without storage pressure.
 
-Alle Pläne bleiben read-only und ohne NAS-IO. Keine Hintergrundprozesse.
-Native Abnahme und verbleibende Grenzen: [Teststatus](../TESTSTATUS.md).
+All plans stay read-only and have no NAS I/O. No background processes.
+Native acceptance and remaining limits: [test status](../TESTSTATUS.md).

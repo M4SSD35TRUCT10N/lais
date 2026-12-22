@@ -1,5 +1,7 @@
 # ADR 0002 — Model identity, volume markers and recoverable storage
 
+[Deutsch](0002-storage-markers-and-recovery.de.md)
+
 Status: accepted / retrospective record of the 1.0.0 implementation.
 
 ## Decision

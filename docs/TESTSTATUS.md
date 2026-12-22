@@ -1,34 +1,36 @@
-# LAIS 1.0.0 — Freigabe- und Teststatus
+# LAIS — Release and test status
 
-**Datum:** 22.12.2026 · Zielplattform: Windows 11 x64.
+[Deutsch](TESTSTATUS.de.md)
 
-## Release-Identität
+**Date:** 22 December 2026 · Target: Windows 11 x64.
 
-Unveränderter funktionaler Stand des nativ geprüften RC4; ausschließlich
-drei Versionsangaben im Starter auf 1.0.0 gesetzt (WebAgent, LaisVersion,
-Help). Keine Änderung an Tests, Erwartungen, Profilen, Modell- oder Storage-
-Logik. CRLF unverändert. Kein neuer Laufzeitbestandteil.
+## Release identity (1.0.0)
 
-- RC4-Archiv SHA-256: `e81d07c0e21d7adca16abae90d959d171649cdaacf85a5daf531ee77b063d27e`
-- RC4-Starter SHA-256: `c60d14ea2d1533f6552b22e6e72c92cba16b8bb7135b819007f5b4a0d86a27f0`
-- 1.0.0-Starter SHA-256: `e50200f8b61b5fbf564054d1abad0a929f3bb433eebc83a934ce702a59ab568e`
+The native-tested RC4 behavior was frozen; only three launcher version
+identifiers were set to 1.0.0 (WebAgent, LaisVersion, Help). Tests,
+expectations, profiles, model/storage logic and CRLF remained unchanged.
+No new runtime component.
 
-## Native Abnahme (Anwenderbelege)
+- RC4 archive SHA-256: `e81d07c0e21d7adca16abae90d959d171649cdaacf85a5daf531ee77b063d27e`
+- RC4 launcher SHA-256: `c60d14ea2d1533f6552b22e6e72c92cba16b8bb7135b819007f5b4a0d86a27f0`
+- 1.0.0 launcher SHA-256: `e50200f8b61b5fbf564054d1abad0a929f3bb433eebc83a934ce702a59ab568e`
 
-| Prüfung | Stand | Ergebnis |
+## Native acceptance (user evidence)
+
+| Check | Version/environment | Result |
 |---|---|---|
-| Installation, Versionsanzeige, Pfad, GPU, Diagnose | RC4, Windows 11 x64 | PASS; Doctor zeigt zentral installierten RC4, Vulkan AMD + NVIDIA, kein Server beim Aufruf |
-| Vollständiger Offline-Selftest | RC4, PowerShell-Frontkonsole unter Windows | PASS; Exit 0, D1–D7, 36 Recovery-, 81 A/B-, 110 C- und 25 CLI-Listen-Fälle, 17 C-Szenarien; alle früheren Tests |
-| Physischer Storage-Lifecycle | 0.6.0-rc5, Windows NTFS / USB-NVMe / SMB | PASS; Promote, Reclaim, Cold-Archive mit Sidecar, Warm-Reclaim, Pull und identische Hashwerte am separaten Fixture |
-| Persistente Modell-Bundles | Modelladoption, lokale Warm-Verifikation | PASS, Qwen4 + MTP (4 Dateien) und Whisper (1 Datei), persistent 1:2:3 |
-| Produktives Whisper-Archiv | 1.0.0-rc2 | PASS, expliziter Archive-Aufruf, frische SHA-256-Prüfung von USB- und NAS-Kopie |
-| Produktives Qwen4-Archiv | Release-Abnahmelauf bis RC4 | PASS laut ausdrücklicher Anwenderbestätigung: Bundle SHA-256 OK, Exit 0 |
-| Kompakte Fortschrittsanzeige | RC3/RC4 | PASS laut Anwender; Doctor zeigt per-Datei-Hash mit Datenrate und Dauer |
-| Lokaler Inferenz-Smoke-Test | RC4, llama.cpp build 13584 | PASS; `lais test`, Exit 0, Werkzeugname, Argumente und Kennung korrekt; kein Modelltext ausgeführt |
-| Browser-Chat | RC4 | PASS Öffnen/Anzeige: Screenshot der lokalen llama.cpp-Weboberfläche mit Modellalias blade-coder; keine eigenständige Chat-Antwortbewertung aus dem Screenshot ableitbar |
-| Agenten | frühere native Kandidaten | Installation und Startpläne bestätigt; Apogee praktisch genutzt; autonome Langzeit-Codequalität nicht freigegeben |
+| Installation, version, path, GPU, diagnosis | RC4, Windows 11 x64 | PASS; Doctor shows central RC4, Vulkan AMD + NVIDIA, no server running |
+| Full offline selftest | RC4, PowerShell front console on Windows | PASS; exit 0, D1–D7, 36 Recovery, 81 A/B, 110 C, 25 CLI-list cases, 17 C scenarios; all older tests |
+| Physical storage lifecycle | 0.6.0-rc5, Windows NTFS / USB NVMe / SMB | PASS; promote, reclaim, Cold archive with sidecar, Warm reclaim, pull and identical hashes in separate fixture |
+| Persistent model bundles | Adoption, local Warm verification | PASS, Qwen4 + MTP (4 files) and Whisper (1 file), persistent 1:2:3 |
+| Production Whisper archive | 1.0.0-rc2 | PASS; explicit archive, fresh SHA-256 of USB and NAS copies |
+| Production Qwen4 archive | Release acceptance through RC4 | PASS per explicit user confirmation: Bundle SHA-256 OK, exit 0 |
+| Compact progress | RC3/RC4 | PASS per user; Doctor shows per-file hash, throughput and duration |
+| Local inference smoke test | RC4, llama.cpp build 13584 | PASS; `lais test`, exit 0, correct tool name, arguments and identifier; no model text executed |
+| Browser chat | RC4 | PASS opening/display: screenshot of local llama.cpp UI with blade-coder; no independent chat-response evaluation from screenshot |
+| Agents | Earlier native candidates | Installation and launch plans confirmed; Apogee used; autonomous long-duration code quality not accepted |
 
-### RC4-Inferenzbeleg
+### RC4 inference evidence
 
 ```text
 Runde 1 / 5,06 s
@@ -39,75 +41,84 @@ OK. Werkzeugname, Argumente und Kennung stimmen. Kein Modelltext ausgefuehrt.
 LASTEXITCODE = 0
 ```
 
-Ein einzelner Zwei-Runden-Smoke-Test, kein repräsentativer
-Durchsatz-Benchmark. Der Screenshot bestätigt die sichtbare Oberfläche
-am Loopback-Endpunkt, nicht ausgeführte Such-, Agenten- oder Chat-Funktionen.
+A single two-round smoke test, not a representative throughput benchmark.
+The screenshot confirms visible UI at loopback, not search, agent or
+chat functionality.
 
-## Unabhängige Entwicklungsprüfung 1.0.0
+## Independent development checks (1.0.0)
 
-PowerShell 7 auf Linux (eingebetteten PowerShell-Teil extrahiert, Parser
-und vollständigen vorhandenen Selftest ausgeführt; isolierte Testwurzeln).
-Zuerst RC4-Baseline, dann 1.0.0. Beide Exit 0, Parser 0 Fehler. Vollständige
-Ausgaben ausschließlich in Versionszeile unterschiedlich. Linux: 82 A/B
-(Windows 81), 36 Recovery, D1–D7, 110 C-Prüfungen in 17 Szenarien,
-25 CLI-Listen-Prüfungen und alle älteren Prüfungen. Tatsächliche synthetische
-Fixture-Dateien je 14 Byte, zusammen 28 Byte. Kein Produktiv- oder NAS-Zugriff.
+PowerShell 7 on Linux: extracted embedded PowerShell, parsed and ran
+complete existing selftest in isolated roots. RC4 then 1.0.0, both exit 0,
+zero parser errors. Complete logs differed only in version line. Linux:
+82 A/B (Windows 81), 36 Recovery, D1–D7, 110 C checks in 17 scenarios,
+25 CLI-list checks and all older checks. Actual synthetic fixture files
+14 bytes each, total 28 bytes. No production/NAS access.
 
-Der Quellvergleich zeigt exakt die drei erwarteten Versionsänderungen.
-Native RC4-Akzeptanz wird nicht als erneut ausgeführter Test des
-finalen ZIPs ausgegeben. Nach Installation des finalen ZIPs:
-`lais selftest`, `lais doctor` (Versionsanzeige 1.0.0), ggf. Inferenz
-und Chat erneut prüfen. Kein Funktionsumbau zwischen RC4 und 1.0.0.
+Source diff shows exactly three expected version changes. Native RC4
+acceptance is not a rerun of the final ZIP. After installation, check
+`lais selftest`, `lais doctor` (1.0.0), and, if appropriate, inference/chat.
 
-## Einschränkungen
+## Limitations
 
-- Hardware- und Modellkompatibilität außerhalb der geprüften Kombinationen
-  nicht garantiert; keine Aussage über universelle Modellqualität.
-- Lokal/Loopback und Ask-Before sind keine OS-Sandbox; im getesteten Zustand
-  keine API-Authentifizierung und freizügiges CORS. Kein Netzwerk-Exposure.
-- Kein automatisch unbeaufsichtigt arbeitender Agent, kein automatisches
-  Cold-Loading oder Reclaim beim Serverstart; kein GPU-Fallback oder Neustart.
-- Selftest prüft synthetische Daten, keine tatsächliche Modellintegrität.
-  Produktive Archivprüfung gilt für die zum Prüfzeitpunkt geprüften Bytes,
-  nicht als dauerhafter Backup-Nachweis.
-- Die erste Handbuchausgabe ist eine vollständige Textausgabe mit echten
-  Konsolenauszügen; Original-Screenshots werden separat nachgereicht.
+- Hardware/model compatibility outside tested combinations not guaranteed;
+  no claim of universal model quality.
+- Local/loopback and Ask-Before are not an OS sandbox; tested setup has
+  no API authentication and permissive CORS. Do not expose to network.
+- No accepted unattended agent workflow, automatic Cold loading or reclaim
+  at server start, automatic GPU fallback or restart.
+- Selftest uses synthetic files, not actual model integrity. Production
+  archive verification proves bytes at time of verification, not permanent
+  backup status.
+- Manual text edition uses actual console excerpts; original screenshots
+  are planned separately.
 
-Historische Entwicklungsprotokolle verbleiben außerhalb des öffentlichen
-Release-Pakets; relevante Ergebnisse sind hier zusammengeführt.
+Historical development records stay outside the public release.
 
-## Prüfung der bereinigten Repository-Struktur (22.12.2026)
+## Repository cleanup verification (22 December 2026)
 
-Die ZIP-Neustrukturierung übernimmt `lais.cmd` byteidentisch aus dem
-bereitgestellten lokalen Snapshot (SHA-256 siehe Release-Identität).
-Keine Änderungen an ausführbarem Code oder Testbedingungen. Alle 5.272
-Zeilenenden des Starters bleiben CRLF.
+ZIP restructuring preserved snapshot `lais.cmd` byte for byte (hash above).
+No changes to executable code or tests. All 5,272 launcher line endings CRLF.
 
-- ZIP-Test, Abgleich der entpackten Dateien und lokale Linkprüfung: PASS.
-  39 öffentliche Dateien, 64 lokale Markdown-Verweise, 0 defekte Links.
-- Aus dem entpackten Paket: eingebetteten PowerShell-Teil extrahiert,
-  Parser 0 Fehler; vollständiger Offline-Selftest auf PowerShell 7/Linux,
-  Exit 0 (82 A/B, 36 Recovery, 110 C in 17 Szenarien, 25 CLI-Listen,
-  D1–D7 und bestehende Tests). Nur temporäre Testdaten.
-- Git-Ignore und CRLF-Attribut für den Starter anhand eines temporären
-  Test-Repositories geprüft. Keine Veröffentlichung vorgenommen.
+- ZIP test, extracted-file comparison and local links: PASS, 39 public
+  files, 64 Markdown links, zero broken links.
+- Extracted package: PowerShell parser zero errors; full PowerShell 7/Linux
+  selftest exit 0 (82 A/B, 36 Recovery, 110 C in 17 scenarios, 25 CLI lists,
+  D1–D7 and older tests). Temporary fixtures only.
+- Git ignore and CRLF attributes checked in temporary repository. Not published
+  by the development check.
 
-Die native Abschlussprüfung bleibt der Freigabe durch den Projektinhaber
-vorbehalten. Das geprüfte Archiv enthält keine produktiven Modelle,
-Konfigurationen oder Rohlogs.
+Native final check remained the release owner's responsibility. No production
+models, configuration or raw logs in reviewed archive.
 
-## Lokaler History-Ausschluss (22.12.2026)
+## Private history exclusion (22 December 2026)
 
-Die nachträgliche Trennung von `docs/history/` verändert keine
-ausführbaren Dateien. Git-Ignore, Indexprüfung und Git-Archive-Export
-wurden in einem temporären Repository mit synthetischen Dateien geprüft.
-Auch ein absichtlich erzwungenes Tracking einer Testdatei wurde beim
-Git-Archive-Export durch `export-ignore` ausgeschlossen. Fossil-Regel
-ergänzt, mangels Fossil-Installation hier nicht nativ geprüft. Alle 39
-öffentlichen Dateien entsprechen dem überprüften Datei-Allowlist; keine
-privaten Historieneinträge im Release.
+Separation of `docs/history/` changed no executable file. Git-ignore,
+index checks and Git archive export verified using synthetic files in a
+temporary repository. Even a deliberately force-added test file was excluded
+from Git archive by export-ignore. Fossil rule added but not natively tested
+(Fossil unavailable). All 39 public files matched the reviewed allowlist;
+no private history entries.
 
-Erneute Entwicklungsprüfung: Parser 0 Fehler und vollständiger Selftest
-Exit 0 unter PowerShell 7/Linux (D1–D7, 36 Recovery, 82 A/B, 110 C in 17
-Szenarien, 25 CLI-Listen und bestehende Tests). Der Launcher-SHA-256 ist
-unverändert. Kein neuer nativer Windows-Test.
+Repeated development check: zero parser errors, full PowerShell 7/Linux
+selftest exit 0 with counts as above; unchanged launcher hash. No new
+native Windows test.
+
+## 1.0.1 — documentation maintenance (22 December 2026)
+
+- Published v1.0.0 tag tree checked against the prior public package:
+  all 39 SHA-256 Git blobs match after Git's CRLF normalization of the launcher.
+- Launcher SHA-256: `a2b29aad10e0ea32d4f209f4bfd08afedd40741a7a7e22b87e0f56336480e7be`.
+  Exact byte diff: three 1.0.0 -> 1.0.1 replacements; all 5,272 CRLF
+  line endings intact. Tests, implementation and license unchanged.
+- Complete embedded PowerShell parser and selftest on PowerShell 7/Linux:
+  zero parser errors, exit 0. Output identical to 1.0.0 except the version
+  banner: D1–D7, 36 Recovery, 82 A/B, 110 C in 17 scenarios, 25 CLI lists,
+  and all previous tests. No production or NAS queries.
+- English and German documentation, language navigation, all 188 local
+  Markdown links resolved. Both manuals: 16 chapters, 17 PDF pages,
+  16 bookmarks, identical 16 PowerShell example blocks; rendered pages
+  reviewed. Console snippets retain their original German text.
+- Public package contains 63 files, excluding the private history.
+  No original screenshots added; no runtime localization.
+- Native Windows 1.0.1 acceptance remains pending; review the final
+  installed path/version and run the offline selftest before release.

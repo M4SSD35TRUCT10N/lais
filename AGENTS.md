@@ -1,5 +1,7 @@
 # LAIS — Local Artificial Intelligence Starter
 
+[Deutsch](AGENTS.de.md)
+
 Project owner: Enrico Lefass. License: ISC.
 
 ## Authority and scope
@@ -8,7 +10,7 @@ Read the assigned task file and the actual source before editing. The latest exp
 
 LAIS is deterministic infrastructure for locally installed inference backends and coding agents. Intelligence is advisory; code and verified tests remain authoritative.
 
-- Version 1.0.0 is a hybrid CMD / Windows PowerShell 5.1 launcher. Preserve that runtime and CRLF launcher compatibility. No Python, Node.js, npm, extra package manager, third-party runtime or dependency installation.
+- Version 1.0.x is a hybrid CMD / Windows PowerShell 5.1 launcher. Preserve that runtime and CRLF launcher compatibility. No Python, Node.js, npm, extra package manager, third-party runtime or dependency installation.
 - Target Windows 11 x64. Do not change the implementation language or runtime without a separately approved architecture decision.
 - Preserve the existing CLI, profiles, offline/local-first behavior, setup, tool-version/update integrity checks, diagnostics, benchmarks and agent adapters. Do not require a separate service or new default network connection.
 - Keep llama.cpp bound to loopback by default. Offline inference is not OS network isolation. Do not contact external endpoints, download assets, publish or change live permissions/services/PATH without separate authorization.
@@ -65,3 +67,12 @@ during a release cleanup. Consolidated, reviewed documentation belongs
 outside this directory. Before packaging or publishing, verify that no
 history path is tracked or included in the exported artifact. Ignore rules
 are a safeguard, not an authorization to force-add private data.
+
+## Documentation languages
+
+English is the normative default for maintained repository documentation;
+maintain a German `.de.md` companion and update both together. Manuals have
+separate language editions; the installed quickstart has clearly separated
+language sections. Keep machine-facing skills, license, commands,
+identifiers and actual console excerpts in their original language.
+Changing the runtime language requires a separate authorized task.

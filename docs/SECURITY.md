@@ -1,5 +1,7 @@
 # LAIS — Security
 
+[Deutsch](SECURITY.de.md)
+
 ## Trust boundaries
 
 - LAIS binds the inference endpoint to loopback by default. In the tested

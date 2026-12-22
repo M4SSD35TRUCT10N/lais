@@ -1,53 +1,46 @@
-# LAIS 1.0.0
+# LAIS 1.0.1 — Documentation fix
 
-22. Dezember 2026 · Windows 11 x64 · ISC-Lizenz
+[Deutsch](RELEASENOTES.de.md)
 
-Erstes 1.0-Release des Local Artificial Intelligence Starter: lokale
-Inferenz, optionale Coding-Agenten und kontrollierter Modell-Lifecycle
-in einer einzelnen CMD-Datei, ohne separate Python-/Node-/npm-Runtime.
+22 December 2026 · Windows 11 x64 · ISC license
 
-## Höhepunkte
+This maintenance release establishes separate, consistent English and German
+documentation, including the complete user manual in Markdown and PDF.
+English is the default repository documentation language. German companions
+use `.de.md`; the installed quickstart contains clearly separated English
+and German sections.
 
-- Zentraler Tools-Ordner mit bestätigten, SHA-256-geprüften Downloads
-  und Updates, inklusive kompaktem Transferfortschritt.
-- llama.cpp/Vulkan: GPU-Profile, explizite Modellwahl, MTP (kompatibles
-  Qwen4/Dual-Profil), Kontext/KV-Einstellungen, lokale API und Browser-Chat.
-- OpenCode, Apogee und Crush als optional installierbare Agenten.
-- Modellkatalog mit frei belegbaren Aliases und vollständigen Bundle-Hashes.
-- Hot/Warm/Cold-Speicher, Marker-basierte Warm-Auflösung, adaptive und
-  explizite Kopier-/Schutzregeln, kontrollierte Recovery und opt-in Reclaim.
-- Aussagekräftige Diagnose, kompakte Fortschrittsanzeige und vollständig
-  offline ausgeführter Selftest mit nummerierten synthetischen Testfällen.
-- Deutsche Anwenderdokumentation als Markdown und DIN-A4-PDF.
+The launcher differs from 1.0.0 only in its three version identifiers.
+CLI commands, actual German console output, tests, configuration schemas,
+storage safety rules, model and agent behavior remain unchanged. No new
+runtime or dependencies. The release includes no third-party binaries,
+models, private configuration, raw logs or private development history.
 
-## Migration von RC4
+## Highlights inherited from 1.0.0
 
-Keine Änderung an Modellkatalog, Storage-Schema oder Inferenzlogik.
-Vor dem Austausch alle laufenden Server-, Agenten- und Wartungsvorgänge
-geordnet beenden. ZIP-SHA-256 prüfen, in separaten Ordner entpacken,
-`lais.cmd selftest` ausführen und `lais.cmd setup "<bisheriger Tools-Ordner>"`
-aufrufen. Austausch bewusst bestätigen; vorherige Starter-Sicherung aufbewahren.
-Danach mit `lais doctor` die installierte Version 1.0.0 und mit `lais selftest`
-Exit 0 prüfen. Keine Neuinstallation der Tools oder Modelle erforderlich.
+- Central tools directory with confirmed, SHA-256-checked downloads and
+  updates, compact progress, GPU profiles, explicit model and context
+  options, applicable MTP support, local API and browser chat.
+- Optional OpenCode, Apogee and Crush adapters.
+- Stable model IDs, user-defined aliases and full bundle hashes.
+- Hot/Warm/Cold storage, marker-based Warm resolution, adaptive and
+  explicit copy/protection policies, controlled recovery and opt-in reclaim.
+- Diagnostics and fully offline regression tests with numbered synthetic scenarios.
 
-Rollback: laufende Vorgänge beenden und den vorherigen Starter samt seiner
-Kurzreferenz aus der Sicherung wiederherstellen. Keine manuellen Änderungen
-an produktiven Storage-Markern oder Transaktionsdateien. RC4 ist schema-
-und funktionskompatibel mit diesem Release.
+## Upgrade from 1.0.0 (or RC4)
 
-## Abnahme und Lieferumfang
+Stop active servers, agents and maintenance. Verify the ZIP SHA-256,
+extract into a separate folder, run `lais.cmd selftest`, then
+`lais.cmd setup "<existing tools directory>"`. Confirm replacement and keep
+the launcher/quickstart backup. Check `lais doctor` for 1.0.1 and
+`lais selftest` for exit 0. No tool reinstallation or model migration.
+Rollback: stop operations and restore the previous starter and quickstart.
+Do not manually modify storage markers or transaction files.
 
-RC4 hat die native Windows-Suite und den Inferenztest bestanden; die beiden
-produktiven Archivprüfungen sind bestätigt. Die vollständige Entwicklungs-
-suite der finalen Version liefert dieselbe Ausgabe wie RC4 außer dem
-Versionsbanner. Details und Grenzen im [Teststatus](docs/TESTSTATUS.md).
+## Evidence and scope
 
-Keine Dritt-Binaries, Modelldateien, privaten Konfigurationen oder Rohlogs
-im Release-ZIP. Die Handbuch-Textausgabe ist enthalten; Original-Screenshots
-folgen in einer späteren Dokumentationsrevision. Veröffentlichung erst nach
-Freigabe durch den Projektinhaber.
-
-## Wartung
-
-Version 1.0 ist funktional eingefroren. Fehler- und Dokumentationskorrekturen
-werden separat veröffentlicht.
+Native RC4 acceptance and production archive checks are documented in
+[test status](docs/TESTSTATUS.md). The independent 1.0.1 development
+check is recorded there separately; it is not native Windows acceptance.
+The feature set remains frozen. Original screenshots will follow separately.
+See [documentation](docs/README.md) and [changelog](CHANGELOG.md).

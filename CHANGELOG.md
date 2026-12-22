@@ -1,196 +1,304 @@
 # LAIS — Changelog
 
-## 1.0.0 — 22.12.2026
+[Deutsch](CHANGELOG.de.md)
 
-- RC4 funktional eingefroren; nur Versionskennungen und Dokumentation
-  auf 1.0.0 gesetzt.
-- Native RC4-Abnahme: Selftest Exit 0 (81 A/B, 110 C in 17 Szenarien,
-  36 Recovery, 25 CLI-Listen), Doctor und Inferenz-Smoke-Test erfolgreich.
-  Produktive Archivprüfungen Qwen4 und Whisper bestätigt.
-- Vollständige Offline-Entwicklungsprüfung 1.0.0 erfolgreich, Baseline-
-  Vergleich bis auf Versionsbanner identisch.
-- Deutsche Anwenderhandbuch-Textausgabe in Markdown und PDF, kompakte
-  Kurzreferenz und bereinigtes Release-Paket. Bildausgabe später.
-- Kein Schemawechsel, kein neuer Laufzeitbestandteil, keine Feature-Erweiterung.
-  Siehe [Teststatus](docs/TESTSTATUS.md) und [Release Notes](RELEASENOTES.md).
+## 1.0.1 — 22 December 2026
 
-Die nachfolgenden historischen Einträge dokumentieren den jeweiligen
-damaligen Entwicklungsstand. Ältere Berichte und Rohlogs, auf die sie
-verweisen, verbleiben im privaten Entwicklungsarchiv.
+- Documentation fix: consistent English and German editions of maintained
+  documents and complete user manuals (Markdown/PDF); clearly separated
+  bilingual installed quickstart.
+- Language conventions, documentation index and cross-links aligned.
+- Only three launcher version identifiers changed. No runtime, schema,
+  CLI behavior, tests, storage policy or agent changes. German console
+  messages retained.
+- See [release notes](RELEASENOTES.md) and [test status](docs/TESTSTATUS.md).
 
-## 1.0.0-rc4 — 22.12.2026
+## 1.0.0 — 22 December 2026
 
-- Selftest: nummerierte Storage-Szenarien, Manifestuebersicht und Bundle-Groessen; erwartete Negativtests ohne wiederholte Transfermeldungen. Alle Testbedingungen und produktive Storage-Logik unveraendert.
-- Linux-Selftests und unabhaengige Ausgabekontrolle PASS; native RC4-Abnahme offen.
+- RC4 functionality frozen; only version identifiers and documentation
+  set to 1.0.0.
+- Native RC4 acceptance: selftest exit 0 (81 A/B, 110 C in 17 scenarios,
+  36 Recovery, 25 CLI lists), Doctor and inference smoke test successful.
+  Production Qwen4 and Whisper archive checks confirmed.
+- Full offline development checks successful, logs identical except banner.
+- German manual text edition in Markdown/PDF, compact quickstart and
+  cleaned release package. Screenshots later.
+- No schema, runtime or feature changes. See [test status](docs/TESTSTATUS.md).
 
-## 1.0.0-rc3 — 22.12.2026
+The following historical entries describe their contemporary development
+state. Older referenced reports and raw logs remain in the private archive.
 
-- Interaktive Hash-/Kopierfortschritte aktualisieren eine einzige Zeile je Datei; Flush und Abschluss nutzen dieselbe Zeile. Logs: Zwischenstand alle zehn Sekunden. Keine Storage-Logikaenderung.
-- Vollstaendige Linux-Selftests und Pseudoterminal-Test erfolgreich, native RC3-Abnahme offen.
+## 1.0.0-rc4 — 22 December 2026
 
-## 1.0.0-rc2 — 22.12.2026
+- Selftest: numbered storage scenarios, manifest overview and bundle sizes;
+  expected negative tests without repeated transfer messages. All test
+  conditions and production storage logic unchanged.
+- Linux selftests and independent output checks PASS; native RC4 pending.
 
-- Dateiweise Fortschrittsanzeige fuer Storage-Kopien und SHA-256-Pruefungen, einschliesslich vorhandener Cold-Kopien, Paket- und EXE-Hashes. Keine Aenderung an Policy, Lock, Recovery oder Datenformat.
-- Phasenmeldungen fuer Staging, Publikation, ZIP-Entpacken, API- und Release-Abrufe.
-- Neue Progress-Regressionen und vollstaendige Linux-Suite; native Abnahme offen. Siehe V1-RC2-REPORT.md.
+## 1.0.0-rc3 — 22 December 2026
 
-## 1.0.0-rc1 — 22.12.2026
+- Interactive hash/copy progress updates one line per file; flush and
+  completion use same line. Logs: progress every ten seconds.
+  No storage logic change.
+- Complete Linux selftests and pseudo terminal check successful; native pending.
 
-- Nativer RC5-Storage-Lifecycle abgenommen. Produktive Qwen4/Whisper-Adoption und Warm-Hashes erfolgreich.
+## 1.0.0-rc2 — 22 December 2026
 
-- Doppelpunkt als alternativer Listentrenner für Aliases, Tierlisten und GPU-Auswahl; gültige Kommalisten weiterhin unterstützt.
+- File-level progress for storage copies and SHA-256, including existing
+  Cold copies, package and EXE hashes. No policy, lock, recovery or format changes.
+- Phase messages for staging, publication, ZIP extraction, API/release requests.
+- New progress regressions and full Linux suite; native pending.
+  Historical V1-RC2-REPORT.md.
 
-- 25 zusätzliche CLI-Listen-Tests, vollständiger Linux-Selftest PASS; native Release-Abnahme offen.
+## 1.0.0-rc1 — 22 December 2026
 
-- Keine Änderung an Storage-Algorithmen, Konfigurationsschema oder Modellruntime. Siehe V1-RC1-REPORT.md.
+- Native RC5 storage lifecycle accepted. Production Qwen4/Whisper adoption
+  and Warm hashes successful.
+- Colon as alternative list separator for aliases, tier and GPU lists;
+  valid comma lists still supported.
+- 25 extra CLI list tests; full Linux selftest PASS, native release pending.
+- No storage algorithm, schema or runtime changes. Historical V1-RC1-REPORT.md.
 
-## 0.6.0-rc5 — CLI-Bugfix (22.12.2026)
+## 0.6.0-rc5 — CLI bugfix (22 December 2026)
 
-- Fehlender --recover-Standard bei Sync und Reclaim behoben. Parser initialisiert alle neuen Storage-Schalter typisiert.
+- Fixed missing --recover default in sync/reclaim. Parser initializes all
+  new storage flags with correct types.
+- Native RC4: 92 C tests successful; first real transfer failed at Boolean
+  binding before writing; Warm file intact.
+- 18 additional CLI checks, 110 C checks total, full Linux selftest exit 0;
+  native RC5 pending. Historical RC5-REPORT.md.
 
-- Native RC4: 92 C-Tests erfolgreich, erster echter Transfer scheiterte am Boolean-Binding vor Schreibbeginn. Warm-Datei intakt.
+## 0.6.0-rc4 — Phase C/D candidate (22 December 2026)
 
-- 18 zusätzliche CLI-Checks: 110 Phase-C-Prüfungen insgesamt, vollständiger Selftest Exit 0 unter Linux. Native RC5-Abnahme offen.
+- RC3 selftests on target Windows via PS 5.1/7 successful.
+- Explicit Cold adoption, archive/pull/promotion, safe manifest-based
+  staged transactions, Pending/recovery, sidecar publication, free space checks.
+- Adaptive local promotion and explicit reclaim with observed residence,
+  idle threshold, independent fresh backup verification and run locks.
+  No startup auto-reclaim, Cold deletion or NAS access on plans.
+- Linux PowerShell: 92 Phase C, 82 A/B and 36 Recovery plus existing tests
+  PASS. Native RC4 pending. Historical PHASE-C-REPORT.md and NATIVE-RC4-ABNAHME.md.
 
-- Siehe RC5-REPORT.md.
+## 0.6.0-rc3 — Phase A/B candidate (21–22 December 2026)
 
-## 0.6.0-rc4 — Phase C/D Candidate (22.12.2026)
+- PowerShell 7 -> CMD -> Windows PowerShell 5.1: process-local PSModulePath reset.
+- In-place registration/adoption, strict manifest with length/SHA-256/roles,
+  explicit local verification, atomic JSON publication and exclusive lock.
+- Stable IDs/aliases including Qwen4/MTP, known legacy and local models;
+  Whisper separate. No silent fallback for managed sources.
+- Local Hot/Warm discovery via movable marker, degraded mode, explicit
+  runtime tier; Cold never implicitly contacted.
+- Usage evidence from process/API readiness, LFU/LRU and space planning.
+  No actual migration, promotion, eviction or sync execution.
+- PowerShell 7.4.19/Linux: 82 new A/B and 36 Recovery plus all earlier tests
+  passed; Windows pending. Historical PHASE-B-REPORT.md and MIGRATION-ABNAHME.md.
+  Not stable.
 
-- RC3-Selftests auf dem Windows-Zielsystem aus PS 5.1/7 erfolgreich.
-- Explizite Cold-Adoption, Archive/Pull/Promotion, sichere manifestbasierte
-  Staging-Transaktionen, Pending/Recovery, Sidecar-Publikation, Freiplatz.
-- Adaptive lokale Promotion und expliziter Reclaim mit beobachteter Residenz,
-  Idle-Schwelle, unabhängigem frisch verifiziertem Backup und Run-Locks.
-  Kein Auto-Reclaim beim Start, keine Cold-Löschung, kein NAS beim Plan.
-- Linux-PowerShell: 92 Phase-C-Regressionsprüfungen, 82 A/B- und 36
-  Recovery-Fälle plus bestehende Tests PASS. Native RC4-Abnahme steht aus.
-- Siehe PHASE-C-REPORT.md und NATIVE-RC4-ABNAHME.md.
+## 0.5.0-rc2 — 20 December 2026 (Windows test candidate)
 
-## 0.6.0-rc3 — Phase A/B Candidate (21./22.12.2026)
+- BUG-001: normalize Apogee SemVer with build metadata to base release tag.
+  Real output `apogee version v0.41.0+6124.gb370a6e08f42` becomes `v0.41.0`.
+  Invalid suffixes, prereleases and conflicting base versions rejected.
+  Other version parsers unchanged.
+- BUG-002: `update --check` continues remaining components after component
+  version/metadata error; warning and aggregate exit 1. Actual updates
+  remain fail-fast. Check alone does not download/replace.
+- Full selftest with real Windows output fixture, negative parser cases,
+  offline check error isolation and real Linux stub version process.
+  Simulated fault in actual update path confirms abort. User verified
+  native installations of new agents; native RC2 check and coding acceptance pending.
+- Existing pins, inference, download, agent launch and rollback unchanged.
 
-- PowerShell 7 → CMD → Windows PowerShell 5.1: prozesslokaler PSModulePath-Reset.
-- In-place Registrierung/Adoption, striktes Manifest mit Länge, SHA-256 und Rollen,
-  explizite lokale Bundle-Verifikation, atomare JSON-Publikation und exklusiver Lock.
-- Stabile IDs/Aliases inklusive Qwen4/MTP; bekannte Legacy- und lokale Modelle,
-  Whisper separat. Keine stillen Fallbacks bei verwalteten Quellen.
-- Lokale Hot-/Warm-Auflösung mit beweglichem Marker, Degraded Mode,
-  explizites Runtime-Tier; Cold nie implizit kontaktiert.
-- Nutzungsbelege mit Prozess-/API-Readiness, LFU/LRU- und Platzplanung.
-  Keine echte Migration, Promotion, Eviction oder Sync-Ausführung.
-- PowerShell-7.4.19/Linux: 82 neue A/B-Fälle plus 36 Recovery-Fälle und
-  sämtliche bisherigen Tests bestanden; native Windows-Abnahme ausstehend.
-- Siehe PHASE-B-REPORT.md und MIGRATION-ABNAHME.md. Nicht Stable.
+## 0.5.0 — 19 December 2026 (Windows test candidate)
 
-<!-- Historical changelog continued. -->
+- Agent registry: OpenCode, Apogee, Crush; tools folder ahead of PATH,
+  external EXE only with consent, default OpenCode. Commands `agents`,
+  `agent [name] --plan`, `init [name]`, `chat --plan`, `chat`.
+- OpenCode --standalone retained; Apogee loopback endpoint and model alias
+  Ask-Before; Crush CRUSH_CLIENT_SERVER=0 and generated local configuration.
+  Temporary environment restored; observe new processes, no blanket taskkill.
+- Optional setup/update packages: confirmed release metadata, exact asset
+  names, SHA-256, existing rollback. Pins unchanged; no updates for PATH installs.
+- C89 benchmark accepts --agent and records agent, EXE and local configuration;
+  independent acceptance unchanged.
+- Agent matrix compares documented functionality/licenses and proposes
+  separate research capability. Embedded chat reachable, no search provider.
+- User confirmed llama.cpp update and progress in 0.4. Development: parser
+  and full selftest PASS; three native stub starts plus configuration,
+  plan and environment restoration PASS; eight critical functions unchanged
+  from 0.4.0-rc. Native new agent path acceptance pending.
 
-## 0.5.0-rc2 — 2026-12-20 (Windows-Testkandidat)
+## 0.4.0 — 18 December 2026 (Windows test candidate)
 
-- BUG-001: Apogee-SemVer mit Build-Metadaten wird für den Release-Vergleich auf den Basis-Tag normalisiert. Reale Ausgabe `apogee version v0.41.0+6124.gb370a6e08f42` ergibt `v0.41.0`. Ungültige Suffixe, Pre-Release-Versionen oder widersprüchliche Basisversionen bleiben abgewiesen. Versionsparser der anderen Werkzeuge unverändert.
-- BUG-002: `update --check` prüft die übrigen Komponenten auch nach einem komponentenspezifischen Versions- oder Metadatenfehler. Warnung und aggregierter Exitcode 1; echte Updates bleiben bei Fehlern fail-fast. Kein automatischer Download oder Austausch durch die reine Prüfung.
-- Entwicklungsprüfung: vollständiger Selftest inkl. realer Windows-Ausgabe als Fixture, negativer Parser-Fälle, Offline-Check-Fehlerisolation sowie realer Linux-Stub-Versionsprozess. Test mit simuliertem Fehler im echten Update-Pfad bestätigt unveränderten Abbruch. Native Installation beider neuen Agenten durch den Anwender nachgewiesen; RC2-Windows-Nachprüfung und Coding-Abnahmen offen.
-- Bestehende Tool-Pins, Inferenz-, Download-, Agentenstart- und Rollback-Funktionen unverändert.
+- Compact confirmed setup/update download progress: written/expected MiB,
+  percentage, average rate. Wide interactive console updated about once a
+  second, fallback text about every five seconds; separate start/end.
+  No blue PowerShell overlay.
+- Streaming HTTPS download, limited prevalidated GitHub/GitHubusercontent
+  redirects, connection/read timeouts and size checks during transfer.
+  No assumption of HTTP Content-Length. No premature success on oversized,
+  incomplete or failed transfer. ZIP SHA-256, layout, consent, backup and
+  replacement mandatory.
+- PS7/Linux stream/redirect fixtures, simulated full update and nine
+  unchanged native argv combinations passed. Native transport acceptance
+  and llama.cpp update pending. Setup pins remain last accepted baseline.
 
-## 0.5.0 — 2026-12-19 (Windows-Testkandidat)
+## 0.3.5 — 18 December 2026 (Windows test candidate)
 
-- Agentenregister: OpenCode, Apogee und Crush, Tools-Ordner vor PATH, externe EXE nur mit Zustimmung starten, unveränderte Standardwahl OpenCode. `agents`, `agent [name] --plan`, `init [name]`, `chat --plan` und `chat`.
-- OpenCode behält --standalone; Apogee erhält expliziten Loopback-Endpunkt und Modellalias im Ask-Before-Modus; Crush läuft mit CRUSH_CLIENT_SERVER=0 und lokal erzeugter Konfiguration. Temporäre Umgebungswerte zurücksetzen. Nur Beobachtung neu sichtbarer Prozesse, kein pauschales taskkill.
-- Optionale Agentensetup-/Updatepakete: bestätigte Release-Metadaten, exakte Assetnamen, SHA-256 und bisherige Update-Rollback-Logik. Bestehende Pins bleiben unverändert. PATH-Installationen werden nicht aktualisiert.
-- C89-Benchmark akzeptiert --agent und protokolliert Agentenauswahl, EXE und relevante lokale Konfigurationsdateien; bestehender unabhängiger C89-Abnahmepfad unverändert.
-- AGENT-MATRIX.md vergleicht dokumentierte Funktionen und Lizenzen und skizziert eine getrennte Recherchefähigkeit. Eingebettete Browser-Chat-Oberfläche ist ansprechbar, aber kein Suchanbieter eingerichtet.
-- Anwender meldet llama.cpp-Update und Fortschrittsanzeige für 0.4 als abgeschlossen/verifiziert. Entwicklungsprüfung 0.5: PowerShell-Parser und vollständiger Selbsttest PASS, drei native Stub-Starts und Konfiguration/Plan/Umgebungsrestauration PASS, acht kritische Funktionen gegenüber 0.4.0-rc unverändert. Windows-Abnahme der neuen Agentenpfade offen.
+- RC2: native download progress only during confirmed setup/update archive
+  downloads; restore prior preference after success/failure. Explicit
+  download, SHA-256, extraction, replacement and version phases.
+  Existing transport, validation and pins unchanged.
+- RC1: native preview, GitHub query and OpenCode v2.5.1 -> v2.6.4 update
+  passed; running processes correctly blocked update. Recheck v2.6.4,
+  no newer matching release. llama.cpp update/progress acceptance pending.
+- `update [llama|opencode] [--check|--plan]`: separate offline preview,
+  confirmed release metadata and replacement per tool. Real CLI versions
+  with timeout; numbered llama.cpp prereleases and stable OpenCode v2;
+  no downgrades or automatic installation of missing programs.
+- Setup pins/behavior unchanged. Adopt new release only after size,
+  SHA-256, layout and version checks.
+- Process checks, update mutex, existing EXE rehash, unique backup names,
+  full Vulkan directory backup and rollback attempt on caught errors.
+  No automatic termination of servers/agents; abrupt interruption may
+  require manual recovery.
+- Local begin/result logs with version, archive, EXE and backup data.
+  No model, project, PATH or saved tools path changes.
+- PS7/Linux: full selftest, simulated metadata/download/install/rollback,
+  SHA-256 fault, abort, equal/older version and running process; nine
+  native argv combinations unchanged. Native Windows pending.
 
-## 0.4.0 — 2026-12-18 (Windows-Testkandidat)
+## 0.3.4 — 18 December 2026 (maintenance, internally accepted)
 
-- Eigene kompakte Fortschrittsanzeige für bestätigte Archivdownloads bei setup und update: tatsächlich geschriebene MiB, erwartete MiB, Prozent und durchschnittliche Transferrate. Aktualisierung in ausreichend breiter interaktiver Konsole etwa einmal pro Sekunde, sonst normale Zeilen etwa alle fünf Sekunden; Start/Ende separat. Kein blaues PowerShell-Overlay.
-- Streamender HTTPS-Download mit begrenzten, vor dem Abruf geprüften GitHub/GitHubusercontent-Weiterleitungen, Verbindungs-/Lesezeitlimits und Größenkontrolle auch während der Übertragung. Keine Annahme eines vorhandenen HTTP Content-Length. Keine vorzeitige Erfolgsmeldung bei Überlänge, unvollständiger Übertragung oder Fehler. ZIP-SHA-256, Layoutprüfung, Zustimmungen, Sicherung und Austausch bleiben verbindlich.
-- Entwicklungsprüfungen erfolgreich (PS7/Linux, reine Stream-/Redirect-Fixtures, vollständiger simulierter Update-Ablauf, neun unveränderte native argv-Kombinationen). Die native Windows-Abnahme des neuen Transports sowie der Abschluss des llama.cpp-Updates bleiben offen. Setup-Pins bleiben auf dem zuletzt vollständig abgenommenen Stand.
+- `start` and `doctor` accept --load-mode auto|none. Without flag native
+  args and inherited environment unchanged. Explicit CLI value overrides
+  corresponding environment only for native process. No automatic mode
+  switch, installation, profile, model/KV/sampling, pin or project change.
+- Start/Doctor separate desired, documented and native loading evidence.
+  Bounded mmap/lazy/prefetch log parsing plus existing buffers. Old logs
+  remain readable; no invented missing start mode.
+- session.json and associated bench logs record mode/source; no claimed
+  mode for unknown/foreign session. Unknown env values not printed.
+- Windows v0.3.3 A/B/A with temporary native mode: 0.70/15.20/0.32 GiB
+  free RAM after API test, unchanged GPU placement. Qwen4/MTP none:
+  14.60 GiB free after successful C89 benchmark, TTCS 203.73 s. System-specific,
+  not equivalent to native v0.3.4 acceptance.
+- Offline selftest, argv comparison, simulated child process/env/benchmark
+  checks and old log fixture passed PS7.4.19. Native Windows CMD/PS5.1
+  accepted 18 December 2026: explicit none with MTP, selftest, associated
+  listener, API tool test, load_mode metadata in result JSON. Independent
+  C89 acceptance was previous v0.3.3 with same config.
+- Formal release from accepted version: copyright corrected, program
+  logic/ISC terms unchanged. Documentation/GitHub preparation updated.
+  Early 0.x, no general security, hardware or production acceptance.
 
-## 0.3.5 — 2026-12-18 (Windows-Testkandidat)
+## 0.3.3 — 18 December 2026 (maintenance test candidate)
 
-- RC2: Native Download-Fortschrittsanzeige gezielt während bestätigter Setup-/Update-Archivdownloads aktiviert; nach Erfolg oder Fehler bisherige Vorgabe wiederhergestellt. Explizite CLI-Phasen für Download, SHA-256, Entpacken, Austausch und Versionsprüfung. Bewährter Downloadtransport, Prüfungen und Setup-Pins bleiben unverändert.
-- RC1: Native Windows-Abnahme der Offline-Vorschau, der GitHub-Abfrage und des OpenCode-Austauschs v2.5.1 → v2.6.4 erfolgreich; laufende OpenCode-Prozesse blockierten das Update korrekt. Die erneute Versionsabfrage ergab v2.6.4 und kein neueres passendes Release. llama.cpp-Update und native Anzeigeprüfung noch offen.
-- `update [llama|opencode] [--check|--plan]`: getrennte Offline-Vorschau, bestätigter Release-Metadatenabruf und bestätigter Austausch pro Werkzeug. Echte CLI-Versionsprüfung mit Zeitlimit; nummerierte llama.cpp-Prereleases und stabile OpenCode-v2-Releases, keine Downgrades, keine automatische Installation fehlender Programme.
-- Bisherige Setup-Pins und Setup-Verhalten bleiben unverändert. Neuere Werkzeuge werden erst nach erfolgreicher Archivgrößen-, SHA-256-, Layout- und Versionsprüfung übernommen.
-- Prozessprüfung, Update-Mutex, erneuter Hashvergleich des bisherigen EXE, eindeutige Sicherungsnamen, vollständige Vulkan-Ordnersicherung und Rücktauschversuch bei abgefangenen Fehlern. Keine automatische Beendigung laufender Server/Agenten. Abrupter Abbruch kann manuelle Wiederherstellung erfordern.
-- Lokale Begin-/Ergebnisprotokolle mit Versions-, Archiv-, EXE- und Sicherungsdaten. Kein Eingriff in Modelle, Projektkonfiguration, PATH oder gespeicherten Tools-Pfad.
-- Entwicklungstests (PowerShell 7 auf Linux): vollständiger Selbsttest, simulierte GitHub-/Download-/Installationsabläufe inklusive Rücktausch, SHA-256-Fehler, Abbruch, gleicher/älterer Version und laufendem Prozess; neun bestehende Startparameterkombinationen exakt unverändert. Native Windows-Abnahme steht aus; siehe TESTSTATUS.md.
+- Complete captured native server.log retained; compact console by default
+  including --verbose. Warnings/errors, startup, CPU buffer fallbacks and
+  native timing lines; long lines shortened only on screen.
+- Structured startup diagnosis at listening signal, separating Fit/actual
+  buffers, layer offloads, GPU/host memory and CPU fallback; machine-readable
+  startup.json. Doctor uses associated startup.json; legacy sessions readable.
+- Real earlier Windows log fixture and simulated native starts passed.
+  Native Windows acceptance pending.
 
-## 0.3.4 — 2026-12-18 (Wartungsrelease, intern abgenommen)
+## 0.3.2 — 18 December 2026 (maintenance test candidate)
 
-- `start` und `doctor` akzeptieren `--load-mode auto|none`; ohne Option bleiben native Argumente und geerbte Umgebung unverändert. Expliziter CLI-Wert verdrängt die entsprechende Umgebungsvariable ausschließlich für den nativen Prozess. Kein automatischer Moduswechsel, keine Installation, keine Änderung der bisherigen Profile, Modell-/KV-/Sampling-Parameter, Tool-Pins oder Projektkonfiguration.
-- Start- und Doctor-Ausgabe trennen gewünschte, dokumentierte und native Ladebelege. Begrenzte mmap-/Lazy-/Prefetch-Logauswertung zusätzlich zu den bisherigen Pufferbelegen. Alter Logbestand bleibt lesbar; fehlender Startmodus wird nicht nachträglich erfunden.
-- `session.json` und zugeordnete `bench`-Protokolle erfassen Modus und Quelle; bei unbekannter/fremder Sitzung kein behaupteter Modus. Unbekannte Umgebungswerte werden nicht ausgegeben.
-- Windows-v0.3.3-A/B/A-Messung mit temporärem nativen Lademodus: 0,70/15,20/0,32 GiB verfügbarer System-RAM nach API-Test, unveränderte GPU-Platzierung. Qwen4 mit MTP, none: 14,60 GiB verfügbar nach erfolgreichem C89-Benchmark, TTCS 203,73 s. Messergebnisse sind systemspezifisch und nicht gleichbedeutend mit einer nativen v0.3.4-Abnahme.
-- Offline-Selbsttest, Vergleich bestehender nativer argv, simulierte Kindprozess-/Umgebungs-/Benchmarkprüfungen sowie bisherige Logfikstur erfolgreich unter PowerShell 7.4.19. Native Windows-CMD-/PowerShell-5.1-Abnahme am 18.12.2026 bestanden: explizites none mit MTP, Selbsttest, zugeordneter Listener, API-Tooltest, load_mode-Metadaten im Ergebnis-JSON. Die unabhängige C89-Abnahme betrifft den vorherigen v0.3.3-Lauf mit derselben Konfiguration.
-- Formales Release aus der abgenommenen Fassung: Copyright-Vermerke korrigiert; Programmlogik und ISC-Lizenzbedingungen unverändert. Dokumentation und GitHub-Vorbereitung aktualisiert. Frühe 0.x-Version, keine allgemeine Sicherheits-, Hardware- oder Produktionsfreigabe.
+- Expected local GGUFs under models preferred. Incomplete/empty local
+  files abort; no silent cache substitute.
+- --hf-cache retains offline repository startup. Without local main file,
+  existing known repository cache available offline. Missing/empty cache
+  reported before inference; existing cache remains unverified.
+- --local forces local files; --download requires confirmation for
+  repository access. Setup needs no HF cache, preserves existing files/dirs.
+- Unified source for start, preview, Doctor and session metadata. Local
+  startup sets no HF cache environment variables. MTP draft also checked.
+- GPU/sampling/context/tool pins unchanged. Existing/new selftests, native
+  argv comparisons and simulated startup passed PS7.4.19. Windows pending.
 
-## 0.3.3 — 2026-12-18 (Wartungs-Testkandidat)
+## 0.3.1 — 16 December 2026 (maintenance release candidate)
 
-- Vollständige erfasste native Ausgaben weiterhin in server.log; kompakte Konsolenausgabe als Standard (auch bei --verbose). Angezeigte Warnungen/Fehler, Startmeldungen, CPU-Puffer-Fallbacks und native Timing-Zeilen; lange Zeilen nur am Bildschirm gekürzt.
-- Beim Listening-Signal strukturierte Startdiagnose mit getrennten Fit-/Ist-Puffern, Layer-Offloads, GPU-/Host-Speicher und CPU-Fallbacks; startup.json als maschinenlesbarer Beleg. Kein Ready-/CPU-Compute-Nachweis allein aus Puffern. Teilbericht bei Startfehler.
-- --raw-log stellt ungefilterte Konsolenausgabe wieder her, ohne native Startargumente oder --verbose zu ändern. Sitzungsmetadaten enthalten den Konsolenmodus. Doctor kann die kompakt erfassten Belege aus startup.json nutzen; alte Sitzungen weiterhin lesbar.
-- Echte frühere Windows-Logfikstur und simulierte native Starts erfolgreich geprüft. Windows-Abnahme der neuen Version offen.
+- `start ... --verbose` adds only confirmed native `-lv 5`.
+  Normal args unchanged; Doctor accepts preview.
+- Parse complete loaded status_change snapshots from llama.cpp logs
+  (per-device model/context/compute bytes and Host); bounded wrapped JSON.
+  Incomplete data not accepted as placement evidence.
+- Fit estimates separate from actual buffers; RS/KV/CPU buffers, CPU
+  fallback and multiple layer-offload reports listed individually,
+  no double aggregation.
+- Native loading/listening time, internal warm-up, CORS/API-key warnings
+  recognized. Old listening log format compatible.
+- Skip HTTP check when known no listener; API check possible if unknown.
+- Distinguish PE metadata from CLI version via Doctor --agent-version.
+- API benchmark adds prompt and generation token counts from existing
+  native timing fields; numeric (null if absent, 0 stays 0), readable rates.
+- Reject cold benchmark if earlier client inference observed in session log;
+  still no proof of cold OS cache.
+- Reference/acceptance logic, CLI and pins unchanged. No automatic
+  installation, repair, exposure or authentication changes.
 
-## 0.3.2 — 2026-12-18 (Wartungs-Testkandidat)
+Real Windows v0.3 mobile logs confirm 33/33 layers on Vulkan1 and tool
+calling. v0.3.1 parser tested against logs; development used existing PS7
+environment, not new native Windows/TTCS acceptance.
 
-- Modellquelle: erwartete lokale GGUFs unter `models` haben Vorrang. Unvollständige oder leere lokale Dateisätze führen zum Abbruch; kein stiller Cache-Ersatz.
-- `--hf-cache` erhält den bisherigen Repository-Start offline. Ohne lokale Hauptdatei bleibt bei bekannten Repositorys der Cache als Offline-Quelle verfügbar. Fehlender/leerer Cache wird vor dem Inferenzstart gemeldet; vorhandener Cache bleibt unvalidiert.
-- `--local` erzwingt lokale Dateien, `--download` bleibt ausdrücklich bestätigungspflichtiger Repository-Bezug. Setup benötigt keinen HF-Cache; bestehende Dateien und Verzeichnisse bleiben erhalten.
-- Einheitliche Auswahl für Start, Vorschau, Doctor und Sitzungsmetadaten. Lokaler Start setzt keine HF-Cache-Umgebungsvariablen. MTP-Draft wird bei lokaler Auswahl mitgeprüft.
-- Unveränderte GPU-/Sampling-/Kontext-/Tool-Pins. Bestehende und neue Selbsttests sowie native argv-Vergleiche und simulierter Prozessstart bestanden unter PowerShell 7.4.19. Windows-Abnahme offen.
-
-## 0.3.1 — 2026-12-16 (Wartungs-Release-Kandidat)
-
-- `start ... --verbose` ergänzt ausschließlich die nachgewiesene native Logstufe `-lv 5`. Keine Änderung normaler Startargumente; doctor akzeptiert den Schalter als Vorschau.
-- Auswertung des vollständigen geladenen `status_change`-Snapshots aus llama.cpp-Logs (gerätespezifische Modell-/Kontext-/Compute-Bytes und Host). Unterstützt begrenzt umgebrochene JSON-Zeilen; unvollständige Daten werden nicht als Speicherbeleg übernommen.
-- Fit-Prognose strikt von tatsächlichen Startpuffern getrennt. RS-/KV-/CPU-Puffer, CPU-Puffer-Fallback und mehrere Layer-Offload-Berichte werden einzeln ausgewiesen; keine doppelte Aggregation.
-- Native Modelllade- und Listening-Zeiten, internes Modell-Warm-up und native CORS/API-Schlüssel-Warnung erkannt. Alte Listening-Logvariante bleibt kompatibel.
-- Bei bekannt fehlendem Listener keine unnötige HTTP-Abfrage mehr. Bei unbekanntem Zustand bleibt die API-Prüfung möglich.
-- Klare Unterscheidung zwischen PE-Metadaten und via `doctor --agent-version` ermittelter Programmversion.
-- API-Benchmark: neue Prompt-Tokenzahl und generierte Tokenzahl aus vorhandenen nativen Timing-Feldern, numerisch (null bei fehlenden Angaben, 0 bleibt 0); lesbare Tokenraten.
-- Cold-Benchmark wird zusätzlich bei im Sitzungslog beobachteten früheren Client-Inferenzen verweigert; weiterhin kein Beweis eines kalten OS-Caches.
-- Bestehende Referenz-/Testabnahmelogik und CLI/Tool-Pins bleiben unverändert. Keine automatische Installation, Reparatur, Netzwerkfreigabe oder Authentifizierungsänderung.
-
-Prüfstatus: reale Windows-v0.3-Mobile-Logs bestätigen 33/33 Layer auf Vulkan1 und Tool Calling; v0.3.1-Parser erfolgreich gegen diese Logs geprüft. Die ausgeführte v0.3.1-Entwicklung verwendet die vorhandene PowerShell-7-Testumgebung, keine neue native Windows- oder TTCS-Abnahme. Siehe TESTSTATUS.md.
-
-## 0.3 — 2026-12-16 (Release-Kandidat)
+## 0.3 — 16 December 2026 (release candidate)
 
 ### Added
 
-- `models`: integrierte Modellkennungen und lokales GGUF-Inventar.
-- Modelloverride pro Start, lokale Inkling-2-Mini-Unterstützung, beliebige einfache GGUF-Dateinamen und Prüfung klassischer GGUF-Splits. Hardwareprofil und Modellwahl bleiben getrennt.
-- Explizite Kontext-, KV-Cache-, Sampling- und Reasoning-Parameter; bestehende Profilvoreinstellungen unverändert.
-- `doctor`: Vulkan-Enumeration, passive Werkzeugversionen/Hash bzw. optionaler Agenten-Versionsaufruf, gewünschte Startparameter, lokale API-/CORS-/Listener-Prüfung, Puffer- und Fehlerbelege, RAM-Momentaufnahme und Projektprüfung.
-- Eigenes Serverprotokoll pro Start mit Startparametern, EXE-Hash, Modellinformationen, UTC-Ausgaben, Listening-/Ready-Signal und Exitstatus, soweit erfassbar.
-- `bench api`: zweirundiger Tool-Calling-Benchmark mit expliziter Cacheklasse, getrenntem Aufwärmlauf, Token-/Timing-Feldern und JSON-Protokoll.
-- `bench coding`: interaktive OpenCode-Ausführung und unabhängige C89-Abnahme in den vier Vergleichsordnern, strikte GCC-Flags, Bytevergleich und Hashes, TTCS nur bei belegtem Erfolg. Korrekturversuche/Eingriffe als Selbstauskunft.
-- Erweiterte Offline-Selbsttests, dokumentierte Freigabekriterien und Grenzen.
+- `models`: built-in keys, local GGUF inventory.
+- Per-start model override, local Inkling-2-Mini, simple GGUF filenames
+  and classic split checking; profile and model independent.
+- Explicit context, KV cache, sampling, reasoning; profile defaults unchanged.
+- Doctor: Vulkan enumeration, passive tool version/hash or optional agent CLI
+  version, desired arguments, local API/CORS/listener, buffers/errors,
+  RAM snapshot and project check.
+- Per-start server log with flags, EXE hash, model info, UTC output,
+  listening/ready and exit when observable.
+- API bench: two-round tool calling, explicit cache class, separate warm-up,
+  token/timing fields and JSON.
+- Coding bench: interactive OpenCode and independent C89 acceptance in four
+  comparison folders, strict GCC flags, byte comparison and hashes;
+  TTCS only on evidenced success; corrections/interventions self-reported.
+- Expanded offline selftests, release criteria and limits.
 
 ### Changed
 
-- OpenCode startet mit `--standalone`; keine Änderung globaler Konfigurationen. Lokale Konfiguration und Loopback werden vor dem Agentenstart geprüft. Fremde/mehrdeutige Konfigurationen werden nicht stillschweigend übernommen.
-- Serverstart verweigert belegten Port 8080; keine automatischen Neustarts oder GPU-Fallbacks.
-- LAIS-eigene API-Aufrufe verwenden direkten lokalen HTTP-Zugriff ohne Proxy/Redirect. API-Antworten und Fehler werden explizit geprüft.
-- Bei frei gewähltem kleinen Kontext verkleinert die Projektvorlage die Ausgabegrenze; 32K/64K bleiben unverändert.
-- Argumentlimit im CMD-Wrapper von 20 auf 40 erhöht.
-- Keine API-Schlüssel-Pflicht oder CORS-Erzwingung eingeführt; bestehende lokale API bleibt kompatibel. Die Sicherheitsgrenzen sind ausdrücklich dokumentiert.
+- OpenCode --standalone, no global config changes. Check local config and
+  loopback before launch; no silent adoption of foreign/ambiguous config.
+- Refuse occupied port 8080; no automatic restart or GPU fallback.
+- LAIS API uses direct local HTTP without proxy/redirect, explicit response
+  and error validation.
+- Smaller chosen context reduces template output limit; 32K/64K unchanged.
+- CMD wrapper argument limit increased 20 -> 40.
+- No required API key or CORS enforcement; local API remains compatible,
+  security boundaries explicitly documented.
 
 ### Preserved
 
-- Eine CMD-Datei, eingebettetes Windows PowerShell 5.1, ISC-Lizenz, Vulkan-Backend, vorliegende Tools-Pins, bestätigungspflichtige Downloads, Offline-Modellbezug als Standard.
-- Bestehende Befehle und Profile `dual`, `solo`, `dense`, `mobil`, bestehende Modell-/MTP-/Cache-Voreinstellungen und Installation mit Sicherung vor Austausch.
-- Vorhandene OpenCode-Konfigurationen werden nicht überschrieben; keine Änderung von PATH, Registry oder globalen Richtlinien.
-- Alle v0.2-Selbsttestfälle beibehalten; acht beispielhafte alte Aufrufe liefern nachweislich identische native Argumentlisten.
+- Single CMD, embedded Windows PS5.1, ISC, Vulkan, existing tools pins,
+  confirmation for downloads and default offline model acquisition.
+- Commands/profiles dual, solo, dense, mobil, model/MTP/cache defaults,
+  installation with backup before replacement.
+- No overwrite of OpenCode config, no PATH, registry or global policy changes.
+- All v0.2 tests preserved; eight example invocations have identical native argv.
 
 ### Known limitations / release gates
 
-- Neue Windows-/Vulkan-/eGPU-/OpenCode-2-Laufpfade noch nicht auf dem Blade freigegeben.
-- Keine belastbare Aussage zur Intel-iGPU-Auslastung oder zu Inkling-Performance.
-- Kein garantierter kalter OS-Cache, keine lückenlose GPU-Telemetrie, keine VRAM-Peakmessung; Tool-Calling und TTCS sind unterschiedliche Benchmarks.
-- Kein Betriebssystem-Sandboxing oder automatisches Erstellen von API-Credentials; CORS/Authentifizierung werden diagnostiziert, nicht universell erzwungen.
-- Kein unbeaufsichtigter Agentenlauf oder automatisiertes Auslesen seines TUI-Transkripts. Keine neuen Modell-/Tool-Downloads in dieser Entwicklungsrunde.
-- Siehe `TESTSTATUS.md` für genaue Belege und offene Tests.
+- New Windows/Vulkan/eGPU/OpenCode 2 paths not yet approved on Blade.
+- No reliable conclusion on Intel iGPU utilization or Inkling performance.
+- No guaranteed cold OS cache, complete GPU telemetry or peak VRAM
+  measurement; tool calling and TTCS differ.
+- No OS sandbox or automatic API credentials; diagnose but do not
+  universally enforce CORS/authentication.
+- No unattended agent run or automated TUI transcript extraction; no
+  new model/tool downloads in that development round.
+- See historical TESTSTATUS.md.
 
-## 0.2 — 2026-12-16
+## 0.2 — 16 December 2026
 
-Verbindlicher Ausgangsstand: zentraler Vulkan-Server mit Hardwareprofilen und lokalem Modellcache, optionale OpenCode CLI, gepinnte Release-Archive, bestätigungspflichtige Downloads samt SHA-256-Prüfung, Projektvorlage und zweirundiger Tool-Test. Praktische Windows-Inferenz- und C89-Ergebnisse wurden vom Projekt bereitgestellt; keine erneute Messung in der v0.3-Entwicklung.
+Accepted baseline: central Vulkan server with hardware profiles and local
+model cache, optional OpenCode CLI, pinned release archives, confirmed
+SHA-256 downloads, project template and two-round tool test.
+Project provided practical Windows inference and C89 results; no
+remeasurement in v0.3 development.

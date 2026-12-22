@@ -1,5 +1,7 @@
 # LAIS — Coding and quality rules
 
+[Deutsch](CODING.de.md)
+
 The normative repository rules are [AGENTS.md](../AGENTS.md).
 The current implementation is a single Windows CMD file with embedded
 PowerShell compatible with Windows PowerShell 5.1 and .NET.

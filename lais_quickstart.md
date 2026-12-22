@@ -1,7 +1,115 @@
-# LAIS 1.0.0 — Kurzstart (Windows 11 x64)
+# LAIS 1.0.1 — Quickstart / Kurzstart
+
+[English](#english) · [Deutsch](#deutsch)
+
+## English
+
+Keep the extracted release package: setup copies only the launcher and
+this quick reference. The full English manual is in
+`docs\guides\LAIS-1.0.1-User-Manual-EN.pdf` and the matching Markdown file.
+Console messages remain German.
+
+### Setup (administrator)
+
+Compare the release ZIP's SHA-256 with the published checksum before extracting.
+Run in PowerShell in the extracted folder:
+
+```powershell
+.\lais.cmd selftest
+.\lais.cmd setup "C:\KI-Tools" --plan
+.\lais.cmd setup "C:\KI-Tools"
+```
+
+Choose the tools directory deliberately. Setup does not change PATH, only
+downloads confirmed packages and starts no server. Stop server/agents and
+storage maintenance before replacing the launcher. Keep the prior backup,
+catalogue and models; no format change from 1.0.0. Check `where.exe lais`
+in a new console if needed.
+
+### Browser chat
+
+With the dual profile already prepared, double-click `lais.cmd`, select
+**5**, wait until ready and leave the server window open. Open LAIS again
+and select **12**, or visit `http://127.0.0.1:8080/`. To stop, finish chat
+and press Ctrl+C in the server window. Do not delete anything on errors.
+
+### Command line
+
+```powershell
+lais status
+lais devices
+lais start dual --plan
+lais start dual
+```
+
+In a second terminal:
+
+```powershell
+lais test
+lais chat
+```
+
+Example for the tested dual-GPU/Qwen4 profile with registered alias qwen4
+and matching MTP draft:
+
+```powershell
+lais start dual --model qwen4 --mtp --64k --q8 --reasoning default --load-mode none --plan
+```
+
+Review and remove --plan. Devices, context, VRAM and models must match
+your hardware. See `lais help`.
+
+### Agents and tools
+
+```powershell
+lais agents
+lais init opencode --64k --plan
+lais agent apogee --plan
+lais update --plan
+lais update --check
+```
+
+Init with matching server context; Apogee needs no LAIS-generated project
+file. Check providers and agent rules independently. Unattended overnight
+work is not accepted. Update only after stopping relevant processes.
+
+### Model and storage management
+
+```powershell
+lais model list
+lais storage status
+lais storage maintain --plan
+```
+
+Register managed models with IDs and complete bundles. Use colon lists
+`--aliases name:alias` and `--tiers 1:2:3` in PowerShell/CMD. Tier 1 is local,
+Tier 2 a separate local volume, Tier 3 NAS archive (never an inference
+source). Stop the server and other maintenance first. Transfers require
+explicit approval and leave the source intact. Reclaim is separately
+enabled, never automatic at startup. Persistent/fixed/manual policies
+are protected from adaptive eviction.
+
+### Diagnosis and limits
+
+`lais selftest` tests synthetic fixtures offline, not production GGUFs.
+`lais test` requires the running local server. `lais doctor` reports
+configuration and evidenced runtime information; SizeOnly is not a fresh
+SHA-256 verification. Ordinary status/plans do not access the NAS.
+
+No OS sandbox, guaranteed GPU fallback or automatic restart. Loopback
+is not authentication: the tested setup has no API key check and allows
+all CORS origins. Do not expose it to the network; stop when unused.
+Check logs for sensitive content before sharing.
+
+License: ISC; additional tools and models have separate licenses.
+
+---
+
+## Deutsch
+
 
 Für die vollständige Bedienungsanleitung siehe
-`docs\guides\LAIS-1.0.0-Anwenderhandbuch-DE.pdf` bzw. die gleichnamige Markdown-Datei im
+`docs\guides\LAIS-1.0.1-Anwenderhandbuch-DE.pdf` bzw. die gleichnamige Markdown-Datei im
 Release-Paket. Bewahre das entpackte Paket auf: Setup kopiert nur Starter
 und diese Kurzreferenz in den Tools-Ordner.
 
@@ -19,7 +127,7 @@ In PowerShell im entpackten Verzeichnis:
 Tools-Ordner bewusst wählen. Setup ändert PATH nicht, lädt nur bestätigte
 Pakete herunter und startet keinen Server. Vor dem Austausch eines alten
 Starters laufende Server/Agenten und Storage-Wartung beenden. Bestehende
-Sicherung und Katalog/Modelle beibehalten; kein Formatwechsel gegenüber RC4.
+Sicherung und Katalog/Modelle beibehalten; kein Formatwechsel gegenüber 1.0.0.
 In einer neuen Konsole ggf. `where.exe lais` zur Pfadkontrolle ausführen.
 
 ## Chat für Anwender

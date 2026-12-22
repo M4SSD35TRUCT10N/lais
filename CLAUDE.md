@@ -1,5 +1,7 @@
 # LAIS — Claude Code project memory
 
+[Deutsch](CLAUDE.de.md)
+
 Read [AGENTS.md](AGENTS.md), [docs/README.md](docs/README.md),
 [docs/agents/STATE.md](docs/agents/STATE.md), and the applicable ADRs,
 specifications and approved task before editing.

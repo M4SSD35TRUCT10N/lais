@@ -1,9 +1,9 @@
 # LAIS
 ## Local Artificial Intelligence Starter
 
-**Anwenderhandbuch | Version 1.0.0**
+**Anwenderhandbuch | Version 1.0.1**
 
-Textausgabe · Version 1.0.0 · 22. Dezember 2026  
+Textausgabe · Version 1.0.1 · 22. Dezember 2026  
 Enrico Lefass · Windows 11 x64
 
 **Deine KI. Dein Rechner. Deine Entscheidung.**
@@ -113,7 +113,7 @@ LAIS 1.0 ist eine einzelne CMD-Datei, die Windows PowerShell 5.1 und .NET verwen
 Prüfe zuerst die beigefügte SHA-256-Datei mit dem berechneten Archivhash (PowerShell):
 
 ```powershell
-Get-FileHash .\LAIS-v1.0.0.zip -Algorithm SHA256
+Get-FileHash .\LAIS-v1.0.1.zip -Algorithm SHA256
 ```
 
 Vergleiche den Hash mit der zu genau diesem Archiv gehörenden .sha256-Datei. Ein Hash bestätigt Inhaltsgleichheit, nicht automatisch die Vertrauenswürdigkeit einer Quelle.
@@ -347,7 +347,7 @@ lais sync --promote mein-modell --apply
 
 Jede ausgeführte Aktion prüft vollständige Quell- und Zielintegrität. Bereits identische Zieldateien werden nicht erneut kopiert, sondern geprüft. Kopien entstehen in einer Transaktion mit temporären Dateien; nach erfolgreicher Prüfung werden sie veröffentlicht. Cold erhält SHA-256-Sidecars. Der Quellbestand bleibt erhalten.
 
-Konsolenauszug aus der nativen Whisper-Prüfung mit RC2 (gekürzt; Version 1.0.0 zeigt Zwischenstände in derselben Zeile):
+Konsolenauszug aus der nativen Whisper-Prüfung mit RC2 (gekürzt; Version 1.0.1 zeigt Zwischenstände in derselben Zeile):
 
 ```text
 SHA-256 lesen: 547,45 / 547,45 MiB | 100%
@@ -443,7 +443,7 @@ Für Benchmarks: cold = Neustart ohne vorherigen Chat-Auftrag, warm = vorgewärm
 
 ## Den Selftest lesen
 
-Tatsächlicher RC4-Windows-Selftest (gekürzt; gleiche Szenarien in 1.0.0):
+Tatsächlicher RC4-Windows-Selftest (gekürzt; gleiche Szenarien in 1.0.1):
 
 ```text
 Synthetisches Testbundle: fixture-model
@@ -532,3 +532,5 @@ LAIS ist freie Software unter ISC-Lizenz. Optionale Drittprogramme und Modelle w
 ## Bildplan für eine spätere Bildausgabe
 
 Für die spätere Bildausgabe sind folgende Original-Screenshots auf dem Windows-Zielsystem vorgesehen: Startmenü (01), laufender Server kurz vor/bei Bereitschaft (01), Browser-Chat mit harmloser Beispielanfrage (02), Setup-Bestätigung (04), Status und Storage-Plan (08–09), kompakte SHA-256-Anzeige (10) und Selftest-Szenarien (13). Persönliche Pfade oder Inhalte vor Veröffentlichung anonymisieren. Die Konsolenauszüge dieser Textausgabe sind reale Quell-/Testbelege in Textform, keine Bildschirmfotos.
+
+[English (Markdown)](LAIS-1.0.1-User-Manual-EN.md) · [English (PDF)](LAIS-1.0.1-User-Manual-EN.pdf)

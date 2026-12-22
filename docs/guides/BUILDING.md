@@ -1,6 +1,8 @@
 # Build and test
 
-LAIS 1.0.0 does not require compilation. The released source is
+[Deutsch](BUILDING.de.md)
+
+LAIS 1.0.x does not require compilation. The released source is
 `lais.cmd` itself, with embedded Windows PowerShell 5.1 and .NET.
 Keep the root launcher and `lais_quickstart.md` together.
 

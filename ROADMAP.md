@@ -1,5 +1,7 @@
 # LAIS — Roadmap
 
+[Deutsch](ROADMAP.de.md)
+
 ## 1.0.0 — baseline
 
 Local inference and browser chat, optional coding-agent adapters, model
@@ -9,7 +11,8 @@ See [Release Notes](RELEASENOTES.md) and [test status](docs/TESTSTATUS.md).
 ## 1.0 maintenance
 
 - Correct reproducible defects without breaking existing configuration formats.
-- Improve documentation, including original Windows screenshots.
+- Maintain English and German documentation together, including original
+  Windows screenshots later. 1.0.1 corrects documentation language separation.
 - Extend validation on supported hardware and backend/agent versions when
   evidence is available.
 

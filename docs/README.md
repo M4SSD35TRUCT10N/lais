@@ -1,9 +1,14 @@
 # LAIS documentation
 
-## Usage
+[Deutsch](README.de.md)
 
-- [German user manual (Markdown)](guides/LAIS-1.0.0-Anwenderhandbuch-DE.md)
-- [German user manual (PDF)](guides/LAIS-1.0.0-Anwenderhandbuch-DE.pdf)
+## Usage
+ 
+- [English user manual (Markdown)](guides/LAIS-1.0.1-User-Manual-EN.md)
+- [English user manual (PDF)](guides/LAIS-1.0.1-User-Manual-EN.pdf)
+
+- [German user manual (Markdown)](guides/LAIS-1.0.1-Anwenderhandbuch-DE.md)
+- [German user manual (PDF)](guides/LAIS-1.0.1-Anwenderhandbuch-DE.pdf)
 - [Quickstart](../lais_quickstart.md) — also copied by setup
 - [FAQ](FAQ.md) — common operational questions
 - [Agent matrix](guides/AGENT-MATRIX.md) — dated comparison, not a feature guarantee
@@ -42,3 +47,11 @@ A Git ignore entry, a Fossil ignore glob and Git export attributes provide
 preventive safeguards. They do not remove previously tracked data. Review
 the index and the exact archive contents before publication; do not rely
 on a recursive ZIP of the working directory.
+
+## Language policy
+
+English is the default (`.md`); German companions use `.de.md`.
+Both are maintained together. Manuals have explicit language identifiers
+and separate PDFs. The installed quickstart has clearly separated languages.
+Machine-facing agent skills, license and actual console excerpts retain
+their original language.

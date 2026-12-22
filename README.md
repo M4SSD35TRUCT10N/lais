@@ -1,6 +1,8 @@
 # LAIS — Local Artificial Intelligence Starter
 
-**Windows 11 x64 · Version 1.0.0**
+[Deutsch](README.de.md)
+
+**Windows 11 x64 · Version 1.0.1**
 
 An independent open-source project by Enrico Lefass.
 *Small tools. Predictable behavior. Local intelligence.*
@@ -13,8 +15,8 @@ No third-party executable or model is bundled.
 
 ## Start here
 
-The German [user manual](docs/guides/LAIS-1.0.0-Anwenderhandbuch-DE.md) and its
-[PDF edition](docs/guides/LAIS-1.0.0-Anwenderhandbuch-DE.pdf) explain the everyday chat
+The English [user manual](docs/guides/LAIS-1.0.1-User-Manual-EN.md) and its
+[PDF edition](docs/guides/LAIS-1.0.1-User-Manual-EN.pdf) explain the everyday chat
 workflow, installation, model management, storage, agents and troubleshooting.
 The [quickstart](lais_quickstart.md) is a compact operational reference.
 
@@ -55,7 +57,7 @@ lais chat
 To stop, close the chat and press Ctrl+C in the server terminal. Closing the
 browser alone does not stop inference.
 
-## What 1.0.0 provides
+## What 1.0.1 provides
 
 - Device/profile selection, explicit model and context options, local-first
   inference, tool-call test, diagnostics, session logs and benchmarks.
@@ -109,3 +111,10 @@ LAIS is licensed under the [ISC License](LICENSE).
 
 The root launcher and its quickstart are intentionally kept together:
 setup copies these two files. No build system is needed for version 1.0.
+
+English is the default language for maintained repository documentation.
+German companions use `.de.md`; both must stay in sync. The quickstart
+contains separate English and German sections. License, original console
+excerpts and machine-facing agent skills retain their original language.
+Version 1.0.1 changes documentation and version identifiers only;
+actual launcher messages remain German.

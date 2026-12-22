@@ -1,43 +1,43 @@
-# LAIS — Häufige Fragen
+# LAIS — Frequently asked questions
 
-**Muss ich für den Chat programmieren können?**
-Nein. Nach Einrichtung LAIS öffnen, ein passendes Profil starten, warten
-und den Browser-Chat in einem zweiten LAIS-Fenster öffnen. Die
-[Anleitung](guides/LAIS-1.0.0-Anwenderhandbuch-DE.pdf) erklärt beide Fenster.
+[Deutsch](FAQ.de.md)
 
-**Warum bleibt ein Fenster offen?**
-Darin läuft der KI-Server. Nach Ende der Antwort den Chat schließen und
-im Serverfenster Strg+C drücken. Der Browser allein beendet den Server nicht.
+**Do I need programming skills to chat?**
+No. After setup, open LAIS, start a suitable profile, wait and open the
+browser chat from a second LAIS window. The [manual](guides/LAIS-1.0.1-User-Manual-EN.pdf)
+explains both windows.
 
-**Benötige ich Internet oder ein Konto?**
-Für die erstmalige Beschaffung von Tools und Modellen ggf. ja.
-Lokale Inferenz mit vorhandenen kompatiblen Modellen braucht keine Cloud.
-Optionale Agenten und externe Programme können eigene Netzwerkdienste nutzen.
+**Why does one window remain open?**
+It runs the AI server. When the answer is finished, close chat and press
+Ctrl+C in the server window. Closing the browser alone does not stop it.
 
-**Warum startet das Modell nicht?**
-Mit `lais status`, `lais devices` und `lais doctor` prüfen. Das Profil muss
-zur Hardware und dem Modell passen. Ein Plan startet nichts und ist kein
-Nachweis, dass das Modell in den Speicher passt.
+**Do I need Internet access or an account?**
+Possibly for initial acquisition of tools and models. Local inference with
+existing compatible models needs no cloud. Optional agents and external
+programs may use their own network services.
 
-**Was bedeutet Cold: NICHT ABGEFRAGT?**
-Das ist normal: Status und Plan kontaktieren das NAS nicht. Es wird nur
-für ausdrücklich autorisierte Archivwartung benutzt.
+**Why does the model not start?**
+Check `lais status`, `lais devices` and `lais doctor`. The profile must
+match hardware and model. A plan starts nothing and does not prove memory fit.
 
-**Was bedeutet SizeOnly?**
-Die Länge passt; kein aktueller Hash-Nachweis. `lais model verify ID --tier 1`
-prüft ein lokales Bundle vollständig (Tier 2 entsprechend).
+**What does Cold: NICHT ABGEFRAGT mean?**
+Not queried. Status and plans do not contact the NAS; only specifically
+authorized archive maintenance does.
 
-**Warum dauert eine Aktion bei 100 % noch an?**
-Nach der Lese- oder Kopierphase können Hashvergleich, Flush und
-Publikation folgen. Erst die abschließende Erfolgsmeldung mit Exitcode 0
-bestätigt den Vorgang.
+**What does SizeOnly mean?**
+Length matches; no current hash evidence. `lais model verify ID --tier 1`
+fully verifies a local bundle (similarly Tier 2).
 
-**Kann ich einfach eine Modelldatei oder Sperre löschen?**
-Nicht bei laufender oder unterbrochener Pflege. Nutze die expliziten
-Wartungs- und Recovery-Befehle im Handbuch; geschützte Modellkopien dürfen
-nicht durch adaptive Verdrängung verloren gehen.
+**Why does an action continue at 100%?**
+Hash comparison, flush and publication may follow reading or copying.
+Only final success message and exit code 0 confirm completion.
 
-**Kann LAIS bereits selbständig im Netz recherchieren oder nachts Code ändern?**
-Der Chat hat durch LAIS keine automatische Internetsuche. Optional
-installierte Agenten haben eigene Funktionen; unbeaufsichtigte Arbeit
-ist kein abgenommener LAIS-1.0-Workflow. Siehe [Security](SECURITY.md).
+**Can I simply delete a model file or lock?**
+Not during running or interrupted maintenance. Use explicit maintenance
+and recovery commands in the manual. Protected copies must not be lost
+through adaptive eviction.
+
+**Can LAIS already research the Internet or write code overnight on its own?**
+The chat has no automatic Internet search supplied by LAIS. Optional agents
+have their own capabilities; unattended operation is not an accepted
+LAIS 1.0 workflow. See [security](SECURITY.md).

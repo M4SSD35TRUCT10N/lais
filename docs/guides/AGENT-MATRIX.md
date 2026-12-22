@@ -1,86 +1,110 @@
-# LAIS – Agenten- und Funktionsmatrix
+# LAIS — Agent and feature matrix
 
-**Stand:** 19.12.2026 · **Bezug:** OpenCode 2.x, Apogee v0.41.0, Crush v1.1.0. Dokumentationsvergleich, keine identischen Praxismessungen. Neue Funktionen können von der tatsächlich installierten Version abweichen. „Nicht belegt“ bedeutet nicht, dass die Funktion unmöglich ist.
+[Deutsch](AGENT-MATRIX.de.md)
 
-## Architektur, Distribution und Lifecycle
+**Date:** 19 December 2026 · **Scope:** OpenCode 2.x, Apogee v0.41.0,
+Crush v1.1.0. Documentation comparison, not identical practical measurements.
+New features may differ from installed versions. “Not established” does not
+mean impossible. Historical evaluation retained; see current test status.
 
-| Merkmal | OpenCode 2.x | Apogee | Crush |
+## Architecture, distribution and lifecycle
+
+| Feature | OpenCode 2.x | Apogee | Crush |
 |---|---|---|---|
-| Hauptsprache | TypeScript, Bun | Go | Go |
-| Lizenz | MIT | MIT | FSL-1.1-MIT, Einschränkung bis zum späteren MIT-Grant |
+| Main language | TypeScript, Bun | Go | Go |
+| License | MIT | MIT | FSL-1.1-MIT, restrictions until later MIT grant |
 | Windows x64 | ZIP / EXE | ZIP / EXE | ZIP / EXE |
-| Separate Python-/Node-/npm-Runtime | Nein für CLI | Nein für CLI | Nein für CLI |
-| TUI im Terminal | Ja; auch mini | Ja | Ja |
-| Standardprozess | Gemeinsamer Hintergrundserver | Interaktiv im Vordergrund; daemon optional | Lokaler Prozess |
-| Prozessmodus in LAIS | `--standalone` | direkter lokaler Endpoint | `CRUSH_CLIENT_SERVER=0` |
-| Zentraler Hintergrundserver | Ja, standardmäßig | Optionaler Scheduler/Daemon | Optionaler Client/Server-Modus |
-| Unbeaufsichtigter Start | `run` | `headless` | `run` |
-| Service-Steuerung | `service stop`, disable, standalone | Daemon bewusst gesondert starten | Lokalmodus, optionaler Server mit Idle-Timeout |
-| Native Windows-Abnahme der Alternativen | Bestehende OpenCode-Erfahrung, 0.5 offen | Offen | Offen |
+| Separate Python/Node/npm runtime | No for CLI | No for CLI | No for CLI |
+| Terminal UI | Yes, also mini | Yes | Yes |
+| Default process | Shared background server | Foreground interactive; daemon optional | Local process |
+| LAIS mode | `--standalone` | Direct local endpoint | `CRUSH_CLIENT_SERVER=0` |
+| Central background server | Yes by default | Optional scheduler/daemon | Optional client/server mode |
+| Unattended launch | `run` | `headless` | `run` |
+| Service control | `service stop`, disable, standalone | Start daemon separately | Local mode, optional server with idle timeout |
+| Native Windows acceptance of alternatives | Existing OpenCode experience, 0.5 pending | Pending | Pending |
 
-## Coding, Werkzeuge und Konfiguration
+## Coding, tools and configuration
 
-| Merkmal | OpenCode 2.x | Apogee | Crush |
+| Feature | OpenCode 2.x | Apogee | Crush |
 |---|---|---|---|
-| Lokale OpenAI-kompatible API | Ja | Ja, CLI-Endpoint | Ja, Provider-Konfiguration |
-| llama.cpp | Ja | Primäre Zielgruppe | Ja, auch native Provider-Erkennung |
-| Modellumschaltung | Ja | Ja | Ja |
-| Hilfsmodell | Modell-/Agentkonfig | Eigener Subagent-Server möglich | large/small Slots |
-| Tool Calling | Ja | Ja; auch Text-Tool-Profile | Ja |
-| Lesen/Schreiben/Bearbeiten | Ja | Ja | Ja |
-| Dateisuche/Grep | Ja | Ja | Ja |
-| Shell, Build und Tests | Ja | Ja | Ja |
-| Git | Shell/Tools und Agentenworkflow | Integrierte Git-Werkzeuge und UI | Shell/Agentenworkflow |
-| LSP-Integration | In V2 ausdrücklich nicht nativ | Diagnose/Test-Werkzeuge; generische LSP-Integration nicht belegt | Ja; LSP-Setup und Kontext |
-| Planmodus | Ja | Ja | Ja |
-| Feingranulare Freigaben | Regelbasierte Aktionen/Ressourcen | Einzelaktionen, mehrere Autonomiestufen | Tool-Freigaben, Plan/Coding-Modus |
-| OS-Sandbox | Keine Zusicherung durch LAIS | Windows Restricted Token in Auto, dokumentierte Grenzen | Keine OS-Sandbox-Garantie belegt |
-| Subagenten | Ja; konfigurierbar | Ja; parallele Requests mit Budgets | Explorer/Subagents berichtet; frei konfigurierbare Parität nicht belegt |
-| Kontextkompaktierung | Ja | Ja | Sitzungs-/Kontextverwaltung; Details separat prüfen |
-| Tool-Fehler-Recovery für lokale Modelle | Allgemeine Agentenlogik | Explizit entwickeltes Recovery-/Guard-System | Allgemeine Agentenlogik |
-| Undo/Redo | Sitzungs-/Revert-Funktionen; Versionsdetails prüfen | Workspace-Snapshots inkl. dokumentierter Grenzen | Gleichwertiger Snapshot-Undo nicht belegt |
-| Sessions/Verlauf | Ja | Ja | Ja |
-| MCP | Ja | stdio, SSE, Streamable HTTP | stdio, SSE, HTTP |
-| Hooks/Plugins | Ja, versionsabhängig | Reactions und Workflows | Hooks und Plugins, eingebettete Bash-Konfiguration |
+| Local OpenAI-compatible API | Yes | Yes, CLI endpoint | Yes, provider config |
+| llama.cpp | Yes | Primary target | Yes, native provider detection too |
+| Model switching | Yes | Yes | Yes |
+| Auxiliary model | Model/agent config | Separate subagent server possible | Large/small slots |
+| Tool calling | Yes | Yes, text-tool profiles too | Yes |
+| Read/write/edit | Yes | Yes | Yes |
+| File search/grep | Yes | Yes | Yes |
+| Shell, build, tests | Yes | Yes | Yes |
+| Git | Shell/tools, agent workflow | Integrated Git tools and UI | Shell/agent workflow |
+| LSP integration | Explicitly not native in V2 | Diagnostic/test tools, generic LSP not established | Yes, LSP setup/context |
+| Plan mode | Yes | Yes | Yes |
+| Granular approvals | Rule-based actions/resources | Individual actions, autonomy levels | Tool approvals, plan/coding |
+| OS sandbox | Not guaranteed by LAIS | Windows restricted token in auto with documented limits | OS sandbox guarantee not established |
+| Subagents | Yes, configurable | Yes, parallel requests with budgets | Explorer/subagents reported; configurable parity not established |
+| Context compaction | Yes | Yes | Session/context management; check details |
+| Tool error recovery for local models | General agent logic | Explicit recovery/guard system | General agent logic |
+| Undo/redo | Session/revert functions; check version | Workspace snapshots with documented limits | Equivalent snapshot undo not established |
+| Sessions/history | Yes | Yes | Yes |
+| MCP | Yes | stdio, SSE, Streamable HTTP | stdio, SSE, HTTP |
+| Hooks/plugins | Yes, version-dependent | Reactions and workflows | Hooks/plugins, embedded Bash config |
 
-## Skills, Automatisierung und Recherche
+## Skills, automation and research
 
-| Merkmal | OpenCode 2.x | Apogee | Crush |
+| Feature | OpenCode 2.x | Apogee | Crush |
 |---|---|---|---|
-| SKILL.md (name/description + Markdown) | Ja | Ja | Ja |
-| AGENTS.md | Ja | Ja | Ja |
-| Projektspezifische Skills | .opencode/skills, Kompatibilität | .apogee/skills, skills/ und Kompatibilität | .crush/skills, Kompatibilität |
-| Gemeinsamer projektbezogener Suchpfad | .claude/skills | .claude/skills | .claude/skills |
-| Globales Skill-Verzeichnis | ~/.config/opencode/skills | ~/.apogee/skills | ~/.config/crush/skills, Windows u.a. LOCALAPPDATA |
-| Automatische Auswahl | Bedarfsabhängiges Skill-Tool | Skills im Menü, Vorschläge; automatische Aktivierung separat prüfen | Bedarfsabhängig, konfigurierbar |
-| Explizite Wahl | Skill-Auftrag/Tool | /name | Command Palette bei user-invocable |
-| Headless | opencode run | apogee headless (JSON, Exitcodes, Zeit-/Turnbudgets) | crush run |
-| API für Agenten-Orchestrierung | Shared Server API | Go Engine, headless | Optionaler HTTP-Server, Named Pipe |
-| Websuche | Suchprovider, ggf. Konto/API-Key | Eingebaut, standardmäßig DuckDuckGo laut Dokumentation | Über MCP/Tools; eigenständige Suchengine nicht belegt |
-| URL-Inhalte lesen | Webfetch | Webfetch/HTTP | Über Tools/MCP; konkrete Version prüfen |
-| Allgemeine Recherche | Möglich, LAIS-Coding-Vorlage blockiert Web | Besonders interessant im Planmodus mit geprüften Web-Regeln | Möglich mit gezielten Tools |
-| Standardmäßige Netzaktivität | Update/Provider/Tools konfigurierbar | Updatecheck und Git-fetch abschaltbar | Providerkatalog/Metriken abschaltbar |
-| Sichere Offline-Garantie | Nur durch Betriebssystem-Netzsperre | Nur durch Betriebssystem-Netzsperre | Nur durch Betriebssystem-Netzsperre |
-| LAIS-Benchmark | Bewährter C89-Probeablauf | Gleicher Prüfpfad, Windows offen | Gleicher Prüfpfad, Windows offen |
+| SKILL.md (name/description + Markdown) | Yes | Yes | Yes |
+| AGENTS.md | Yes | Yes | Yes |
+| Project skills | .opencode/skills, compatibility | .apogee/skills, skills/ and compatibility | .crush/skills, compatibility |
+| Shared project search path | .claude/skills | .claude/skills | .claude/skills |
+| Global skill folder | ~/.config/opencode/skills | ~/.apogee/skills | ~/.config/crush/skills, Windows incl. LOCALAPPDATA |
+| Automatic selection | On-demand skill tool | Menu skills, suggestions; check automatic activation | On demand, configurable |
+| Explicit choice | Skill request/tool | /name | Command palette for user-invocable |
+| Headless | opencode run | apogee headless (JSON, exit codes, wall-time/turn budgets) | crush run |
+| Agent orchestration API | Shared server API | Go engine, headless | Optional HTTP server, named pipe |
+| Web search | Search provider; account/key possible | Built-in, default DuckDuckGo per docs | MCP/tools; independent search engine not established |
+| Read URLs | Webfetch | Webfetch/HTTP | Tools/MCP; check actual version |
+| General research | Possible; LAIS coding template blocks web | Interesting in plan mode, verified web rules | Possible with targeted tools |
+| Default network activity | Update/provider/tools configurable | Disable update check and Git fetch | Disable provider catalogue/metrics |
+| Reliable offline guarantee | Only OS-level network restriction | Only OS-level network restriction | Only OS-level network restriction |
+| LAIS benchmark | Established C89 probe workflow | Same check path; native Windows pending | Same check path; native Windows pending |
 
-Bewertung ohne erfundene Leistungswerte: Apogee zuerst auf kleinen lokalen Modellen testen, OpenCode als Vergleichsbasis behalten, Crush besonders wegen LSP/Go prüfen. FSL ist keine reine MIT-Lizenz für aktuelle Crush-Releases; Lizenzdetails vor kommerzieller Integration/Re-Distribution prüfen. LAIS bündelt keine Drittanbieter-Binaries und bleibt ISC-lizenziert.
+Assessment without invented performance figures: test Apogee on small
+local models first; retain OpenCode as reference; evaluate Crush for
+LSP/Go. FSL is not pure MIT for current releases at time of comparison;
+check license details before commercial integration/redistribution.
+LAIS does not bundle third-party binaries and remains ISC licensed.
 
-## Allgemeiner Assistent und Recherche
+## General assistant and research
 
-| Kandidat | Nutzen | Grenzen |
+| Candidate | Benefits | Limits |
 |---|---|---|
-| Llama Chat (eingebettete llama.cpp Web-UI) | Bereits vorhanden; Browser; kein separater Modellserver, keine zusätzliche Runtime; dokumentierte MCP-Erweiterung | In dieser Version kein eingerichteter Websuchdienst und kein bewiesener Quellenworkflow; Browserdaten/Netzgrenzen gesondert prüfen |
-| Apogee | Terminal-Recherche, Such- und URL-Werkzeuge, Planmodus | Kein eigenständiges allgemeines Browser-Frontend; Git-/MCP-/Web-Konfiguration vorher prüfen |
-| Jan Desktop | Eigenständige desktoptaugliche Chat-Anwendung, externer llama.cpp-Provider und MCP | Zusätzliche Installation; einige MCP-Beispiele benötigen Python/Node. Keine zweite Inferenzengine für LAIS aktivieren. |
-| OpenCode/Crush | Recherche durch spezialisierte Tools möglich | Coding-Kontext, mehr Tool-Overhead; keine gleichwertige allgemeine Chat-Oberfläche |
+| Llama Chat (embedded llama.cpp web UI) | Already available, browser, no separate model server/runtime; documented MCP extension | No configured search service or proven citation workflow; check browser data/network boundaries |
+| Apogee | Terminal research, search and URL tools, planning mode | No separate general browser frontend; review Git/MCP/web config first |
+| Jan Desktop | Desktop chat, external llama.cpp provider and MCP | Additional install; some MCP examples require Python/Node. Do not start a second inference engine for LAIS. |
+| OpenCode/Crush | Research via specialized tools possible | Coding context and more tool overhead; not equivalent general chat UI |
 
-V0.5.0-RC: `lais chat` öffnet nur die bereits eingebettete UI unter http://127.0.0.1:8080/. Keine zusätzliche Installation, kein zweites Modell, keine aktivierte Web-Recherche. Nächster Schritt: getrennte Research-Policy und ein optionaler, bewusst freigegebener Such-/Fetch-MCP-Dienst mit Quellen-URLs, Zeitstempeln und nachvollziehbaren Zitaten. Keine Shell- oder Schreibwerkzeuge in einem reinen Recherchemodus. Drittinhalte sind untrusted data; keine daraus abgeleiteten Befehle ausführen. Kein Versprechen eines offline aktuellen Webs: lokale Inferenz und kontrollierter Internetabruf sind getrennte Funktionen.
+At v0.5.0-RC, `lais chat` only opens the bundled backend UI at
+http://127.0.0.1:8080/. No extra installation, second model or activated
+web search. Proposed future step: separate research policy, optional
+explicitly approved search/fetch MCP service with source URLs,
+timestamps and traceable citations. No shell or write tools in research-only
+mode. Third-party content is untrusted data; do not execute derived commands.
+No promise of a current offline web: local inference and controlled Internet
+retrieval are separate functions.
 
-## Benchmark-Entscheidungsmatrix (noch zu messen)
+## Benchmark decision matrix (measurement pending)
 
-Gleicher Modellbuild, Sampling, Cacheklasse, Kontext, GPU-Profil, Prüfdaten und fixer Prompt. Pro Kombination frische Projektkopie und mehrere Wiederholungen. TTCS vom Agentenstart bis zur unabhängigen 15/15-Abnahme, Agentenexit, unveränderte Tests und Referenzen; zusätzlich Startzeit, RAM vor/nach, Prompt-/Ausgabetokens, Toolfehler, Skills-Aufruf, Restprozesse, manuelle Eingriffe und Netzaktivität. Bei einem Fehler keine Zeit als erfolgreichen TTCS-Wert ausgeben. Nutzung der Skills muss durch einen expliziten Prüffall belegt werden; bloße Existenz von SKILL.md genügt nicht. Bei den aktuellen Logs ist der eingegebene Prompt nur angegeben, nicht ausgelesen/verifiziert; keine Behauptung vollständiger Vergleichbarkeit.
+Identical model build, sampling, cache class, context, GPU profile, test
+data and fixed prompt. Fresh project copy and multiple repetitions per
+combination. TTCS from agent start to independent 15/15 acceptance, agent
+exit, unchanged tests/references, plus start time, RAM before/after,
+prompt/output tokens, tool errors, skill invocation, residual processes,
+manual interventions and network activity. Do not report failed runs as
+successful TTCS. Explicitly test skill use; SKILL.md existence alone is not
+evidence. The logs then available describe the prompt but do not extract
+or verify it; do not claim full comparability.
 
-## Primärquellen
+## Primary sources
 
 - OpenCode: https://opencode.ai/docs/cli/ ; https://opencode.ai/docs/skills/ ; https://opencode.ai/docs/agents/ ; https://opencode.ai/docs/permissions/ ; https://opencode.ai/docs/websearch/ ; https://opencode.ai/docs/migrate-v1/ ; https://opencode.ai/docs/compaction/ ; https://github.com/anomalyco/opencode/blob/dev/LICENSE
 - Apogee: https://github.com/airiclenz/apogee ; https://github.com/airiclenz/apogee/blob/main/docs/manual/configuration.md ; https://github.com/airiclenz/apogee/blob/main/docs/manual/probe.md ; https://github.com/airiclenz/apogee/releases/tag/v0.41.0

@@ -1,5 +1,7 @@
 # Task contract
 
+[Deutsch](TASK-TEMPLATE.de.md)
+
 ## Identity
 - Task ID:
 - Authorized repository and baseline:

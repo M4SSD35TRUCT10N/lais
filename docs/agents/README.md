@@ -1,5 +1,7 @@
 # Agent workflow
 
+[Deutsch](README.de.md)
+
 1. Read [AGENTS.md](../../AGENTS.md), [STATE.md](STATE.md), architecture,
    the assigned task and the relevant project skills.
 2. Identify the exact source baseline. Work only in a disposable checkout

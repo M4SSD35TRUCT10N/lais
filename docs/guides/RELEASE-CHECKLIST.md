@@ -1,5 +1,7 @@
 # Release checklist
 
+[Deutsch](RELEASE-CHECKLIST.de.md)
+
 ## Source and artifacts
 
 - [ ] Verify approved version and scope; no unrelated changes.
@@ -16,7 +18,8 @@
       paths, staged changes, uploaded data or release archive entries.
 - [ ] Extract ZIP in a clean directory, verify contents and SHA-256;
       keep the archive and external checksum together.
-- [ ] Review public documentation, links, license and metadata.
+- [ ] Review public documentation, links, license and metadata; ensure EN/DE
+      completeness and parity, and inspect both PDFs.
 
 ## Native final installation check
 
@@ -32,7 +35,7 @@ $LASTEXITCODE
 
 Use the actual existing tools root instead of the example. Confirm the
 intended launcher replacement; keep the prior backup. No tool reinstall
-or model migration is required for RC4 -> 1.0.0. From a new terminal:
+or model migration is required for 1.0.0 -> 1.0.1. From a new terminal:
 
 ```powershell
 where.exe lais
@@ -41,7 +44,7 @@ $LASTEXITCODE
 lais doctor
 ```
 
-Check version 1.0.0 and intended path. If native validation fails, do not
+Check version 1.0.1 and intended path. If native validation fails, do not
 publish; stop activity and restore the previous starter and quickstart
 from backup. See [release notes](../../RELEASENOTES.md).
 

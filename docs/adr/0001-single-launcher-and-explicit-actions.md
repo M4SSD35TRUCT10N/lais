@@ -1,5 +1,7 @@
 # ADR 0001 — Single launcher and explicit actions
 
+[Deutsch](0001-single-launcher-and-explicit-actions.de.md)
+
 Status: accepted / retrospective record of the 1.0.0 implementation.
 
 ## Decision
