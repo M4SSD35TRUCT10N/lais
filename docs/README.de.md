@@ -28,6 +28,7 @@
 - [Release-Checkliste](guides/RELEASE-CHECKLIST.de.md)
 - [Agentenablauf](agents/README.de.md)
 - [Übergabestatus](agents/STATE.de.md)
+- [Vorgemerkter Auftrag 1.1: Storage-Lebenszyklus](agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.de.md) — separate Freigabe erforderlich
 - [Aufgabenvorlage](agents/TASK-TEMPLATE.de.md)
 - [Repository-Regeln](../AGENTS.de.md)
 

@@ -19,3 +19,9 @@ See [Release Notes](RELEASENOTES.md) and [test status](docs/TESTSTATUS.md).
 Future features and architectural changes require an approved specification
 and a distinct milestone; there are no committed dates or compatibility
 promises beyond the documented release.
+
+## 1.1 — queued storage lifecycle milestone
+
+- Metadata-only unregister and canonical ID rename; explicit verified Hot-to-Warm copy.
+- [Agent implementation task](docs/agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.md) — CLI contract, safety, recovery and acceptance criteria.
+- Await explicit implementation authorization. The 1.0.1 feature freeze and existing release remain unchanged.

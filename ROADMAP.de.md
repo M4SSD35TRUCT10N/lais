@@ -19,3 +19,9 @@ Siehe [Release-Hinweise](RELEASENOTES.de.md), [Teststatus](docs/TESTSTATUS.de.md
 Künftige Funktionen und Architekturänderungen erfordern eine freigegebene
 Spezifikation und einen eigenen Meilenstein. Keine verbindlichen Termine
 oder Kompatibilitätszusagen über das dokumentierte Release hinaus.
+
+## 1.1 — vorgemerkter Meilenstein Storage-Lebenszyklus
+
+- Deregistrieren und kanonische ID umbenennen (nur Metadaten); explizite verifizierte Hot-zu-Warm-Kopie.
+- [Implementierungsauftrag für Agenten](docs/agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.de.md) — CLI-Vertrag, Sicherheit, Recovery und Abnahmekriterien.
+- Explizite Implementierungsfreigabe abwarten. Funktionsstopp für 1.0.1 und bestehendes Release bleiben unverändert.
