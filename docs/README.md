@@ -33,6 +33,7 @@
 - [Agent handoff state](agents/STATE.md)
 - [Agent task template](agents/TASK-TEMPLATE.md)
 - [Queued 1.1 storage lifecycle task](agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.md) — requires separate authorization
+- [Queued 1.1.0 coding benchmark fixtures task](agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.md) — requires separate authorization
 - [Repository rules](../AGENTS.md)
 
 ## Private local history
