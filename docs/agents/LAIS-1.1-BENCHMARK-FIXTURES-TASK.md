@@ -8,7 +8,7 @@
 - Repository: `M4SSD35TRUCT10N/lais`; baseline: feature-frozen LAIS 1.0.1. Confirm the exact approved checkout before implementation.
 - Target: 1.1.0, alongside the independently queued storage lifecycle task. This document queues a requirement; it does not authorize implementation, installation, a version bump or release.
 - Read [repository rules](../../AGENTS.md), [handoff state](STATE.md), [coding rules](../CODING.md), [security](../SECURITY.md) and relevant repository skills. Run the existing checkout selftest before changes.
-- Scope upon assignment: coding benchmark selection/validation, its metadata and tests in `lais.cmd`, and corresponding paired documentation. No unrelated refactoring.
+- Scope upon assignment: coding benchmark selection/validation, its metadata and tests in `lais.cmd`, versioned fixture assets, release packaging, and corresponding paired documentation. No unrelated refactoring.
 
 ## Observed problem
 
@@ -25,11 +25,14 @@ The rejection is a valid existing safety guard, not evidence that Crush or the m
 5. Result metadata must identify the benchmark fixture/baseline and canonical reference/work directory, actual agent and version/hash, canonical model ID or verified effective model identity, quantization where evidenced, effective context and KV configuration, cache class and measured outcomes. Reuse existing reliable evidence, distinguish requested settings from observed runtime data, and label unavailable metadata unknown; never infer a verified value from a directory name. Do not store secrets or raw prompts by default.
 6. Keep existing API benchmarks, agent adapters, runtime, configuration compatibility and safety contracts. Do not introduce a new runtime, dependency, network service or arbitrary-repository agent execution. No new or changed release tag/version without authorization.
 
+7. Deliver the [owner-provided probe-c89 baseline](../../fixtures/probe-c89/README.md) with the 1.1.0 source and distributable artifacts. Preserve its three source/task files byte-for-byte, including original CRLF, and ship the reference SHA-256 manifest. Provide a documented, explicit offline preparation workflow to obtain a fresh disposable working copy from the bundled immutable reference. Verify hashes before copying or enrolling; do not overwrite existing work, auto-reset a used copy, silently regenerate the baseline, or give the reference directory to an agent. The working copy contains the original task and sources; agent-specific settings are generated locally by `lais init` with the selected context. Exclude solutions, binaries, logs, credentials and machine-specific settings. Existing users may continue using a manually prepared, explicitly approved equivalent fixture.
+
 ## Acceptance
 
 Use disposable small synthetic fixtures only. No live project, production storage, real model, network or GPU is needed for development.
 
 - Reproduce the original rejection; configure a new disposable comparison directory with a name not in the old four-entry list and demonstrate the same precheck/agent/postcheck path. The current directory alone cannot authorize a run.
+- Verify the source and final release archive contain the exact three fixture inputs and SHA-256 manifest. Verify byte identity after checkout/extraction, explicit preparation into a fresh location, rejection of a modified fixture and an existing destination, and independent strict C89 compilation with the intended failing baseline. No solved variant or local runtime artifacts may be packaged.
 - Verify the original default directories still resolve as before and the reference itself is always rejected as a working directory.
 - Test malformed/missing/conflicting configuration, unregistered directory, missing fixture, changed baseline/test/config/task input, already-passing work copy, reference/work overlap, case/path aliases, reparse points/ancestor junctions, remote roots and a declined confirmation. No agent or compiler invocation for invalid preflight inputs; no protected bytes change. Use controlled simulated agent invocation for offline regression tests.
 - Test a successful independent 15/15-style acceptance and failure or interrupted agent, changed test/reference, nonzero agent exit and post-validation drift; acceptance and TTCS must never be reported for invalid results. Preserve cold/warm/unknown semantics and show metadata for both verified and unknown values.

@@ -5,3 +5,8 @@
 # Defense in depth for Git archive exports; this does not untrack files.
 docs/history export-ignore
 docs/history/** export-ignore
+
+# Benchmark inputs are immutable byte-level fixtures (original CRLF).
+fixtures/probe-c89/AGENTS.md -text
+fixtures/probe-c89/check.c -text
+fixtures/probe-c89/range.c -text
