@@ -27,6 +27,8 @@ The rejection is a valid existing safety guard, not evidence that Crush or the m
 
 7. Deliver the [owner-provided probe-c89 baseline](../../fixtures/probe-c89/README.md) with the 1.1.0 source and distributable artifacts. Preserve its three source/task files byte-for-byte, including original CRLF, and ship the reference SHA-256 manifest. Provide a documented, explicit offline preparation workflow to obtain a fresh disposable working copy from the bundled immutable reference. Verify hashes before copying or enrolling; do not overwrite existing work, auto-reset a used copy, silently regenerate the baseline, or give the reference directory to an agent. The working copy contains the original task and sources; agent-specific settings are generated locally by `lais init` with the selected context. Exclude solutions, binaries, logs, credentials and machine-specific settings. Existing users may continue using a manually prepared, explicitly approved equivalent fixture.
 
+The separate [benchmark evidence task](LAIS-1.1-BENCHMARK-EVIDENCE-TASK.md) extends result semantics, independent change-scope checks and failure classification without weakening fixture safeguards. Coordinate the contracts before implementing either task.
+
 ## Acceptance
 
 Use disposable small synthetic fixtures only. No live project, production storage, real model, network or GPU is needed for development.

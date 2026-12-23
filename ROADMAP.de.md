@@ -25,4 +25,5 @@ oder Kompatibilitätszusagen über das dokumentierte Release hinaus.
 - Deregistrieren und kanonische ID umbenennen (nur Metadaten); explizite verifizierte Hot-zu-Warm-Kopie.
 - [Implementierungsauftrag für Agenten](docs/agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.de.md) — CLI-Vertrag, Sicherheit, Recovery und Abnahmekriterien.
 - [Konfigurierbare Coding-Benchmark-Fixtures](docs/agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.de.md) — vom Eigentümer konfigurierbare Referenz- und Arbeitsverzeichnisse bei unveränderten Integritäts- und Abnahmeschutzmaßnahmen; [probe-c89-Quell-Fixture](fixtures/probe-c89/README.de.md) mit 1.1.0 ausliefern.
+- [Coding-Benchmark-Nachweise und Kompatibilitätsdiagnose](docs/agents/LAIS-1.1-BENCHMARK-EVIDENCE-TASK.de.md) — autonome Iterationen, menschliche Eingriffe und Freigaben trennen; erlaubten Änderungsumfang unabhängig prüfen und Backend-/Agentenfehler klassifizieren.
 - Explizite Implementierungsfreigabe abwarten. Funktionsstopp für 1.0.1 und bestehendes Release bleiben unverändert.

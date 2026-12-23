@@ -31,6 +31,7 @@
 - [Vorgemerkter Auftrag 1.1: Storage-Lebenszyklus](agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.de.md) — separate Freigabe erforderlich
 - [Aufgabenvorlage](agents/TASK-TEMPLATE.de.md)
 - [Vorgemerkter Auftrag 1.1.0: Coding-Benchmark-Fixtures](agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.de.md) — separate Freigabe erforderlich
+- [Vorgemerkter Auftrag 1.1.0: Coding-Benchmark-Nachweise](agents/LAIS-1.1-BENCHMARK-EVIDENCE-TASK.de.md) — separate Freigabe erforderlich
 - [Repository-Regeln](../AGENTS.de.md)
 
 ## Private lokale Historie

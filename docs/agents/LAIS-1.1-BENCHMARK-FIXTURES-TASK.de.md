@@ -27,6 +27,8 @@ Die Ablehnung ist eine wirksame bestehende Sicherheitsmaßnahme und kein Beleg f
 
 7. Den [vom Eigentümer bereitgestellten probe-c89-Ausgangsstand](../../fixtures/probe-c89/README.de.md) mit Quellcode und Distribution von 1.1.0 ausliefern. Drei Quell-/Aufgabendateien einschließlich originaler CRLF-Bytes bytegenau erhalten und das Referenz-SHA-256-Manifest mitliefern. Dokumentierte explizite Offline-Vorbereitung einer frischen entbehrlichen Arbeitskopie aus der ausgelieferten unveränderlichen Referenz ermöglichen. Vor Kopieren bzw. Registrierung Hashes prüfen; keine vorhandene Arbeitskopie überschreiben oder automatisch zurücksetzen, Referenz stillschweigend neu erzeugen oder dem Agenten als Arbeitsverzeichnis übergeben. Arbeitskopie enthält Originalaufgabe und Quellcode; agentspezifische Einstellungen werden lokal mit `lais init` beim gewählten Kontext erzeugt. Lösungen, Binärdateien, Logs, Zugangsdaten und rechnerbezogene Einstellungen ausschließen. Bestehende manuell vorbereitete, explizit freigegebene äquivalente Fixtures bleiben nutzbar.
 
+Der separate [Auftrag Benchmark-Nachweise](LAIS-1.1-BENCHMARK-EVIDENCE-TASK.de.md) ergänzt Ergebnisbedeutung, unabhängige Umfangsprüfung und Fehlerklassifikation, ohne Fixture-Schutzmaßnahmen abzuschwächen. Verträge vor Implementierung der Aufträge abstimmen.
+
 ## Abnahme
 
 Nur entbehrliche kleine synthetische Fixtures verwenden. Kein produktives Projekt, Modellbestand, echtes Modell, Netzwerk oder GPU für Entwicklungsarbeiten erforderlich.
