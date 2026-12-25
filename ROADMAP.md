@@ -26,4 +26,52 @@ promises beyond the documented release.
 - [Agent implementation task](docs/agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.md) — CLI contract, safety, recovery and acceptance criteria.
 - [Configurable coding benchmark fixtures](docs/agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.md) — owner-configured reference and work directories with unchanged integrity and acceptance safeguards; ship the [probe-c89 source fixture](fixtures/probe-c89/README.md) in the 1.1.0 distribution.
 - [Coding benchmark evidence and compatibility diagnostics](docs/agents/LAIS-1.1-BENCHMARK-EVIDENCE-TASK.md) — separate autonomous iterations, human interventions and approvals; independently enforce authorized change scope and classify backend/agent failures.
+- [Agent execution capabilities and shell preflight](docs/agents/LAIS-1.1-EXECUTION-CAPABILITIES-TASK.md) — discover the actual launcher/tool environment, hand off bounded capability evidence to agents, classify unavailable tools and shell mismatches, record skill loading separately from installation. No permission expansion or automatic tool installation.
+- [Context and cache profiles](docs/agents/LAIS-1.1-CONTEXT-CACHE-TASK.md) — verified effective limits, bounded RAM prompt cache, separate prefill/compaction/reread measurements, 128k evaluation, no automatic disk cache or silent fallback.
+- **Closed local coding comparison (2026-12-24):** prioritize reliable general-purpose model support and reproducible inference over maintaining extra specialized coding models in the tested lab. No fourth repetition of the same complex task; no default-model change or blanket model-quality claim. Carry forward bounded continuation diagnostics and independent cold acceptance, not the failed implementations. Further context/profile qualification is optional and separately authorized; see the linked evidence, capabilities and context tasks.
 - Await explicit implementation authorization. The 1.0.1 feature freeze and existing release remain unchanged.
+
+## After 1.1.0 — deferred research: Colibrì (2026-12-25)
+
+**Status:** deferred; not an implementation task, release requirement or
+compatibility promise. Complete the independent acceptance and closure of
+1.1.0 first. No changes to its scope, candidate, fixtures or acceptance gates.
+Start this research only after explicit authorization.
+
+- Evaluate [Colibrì](https://justvugg.github.io/colibri/)
+  ([source](https://github.com/JustVugg/colibri), Apache-2.0) as an optional
+  inference backend alongside llama.cpp, not as a replacement for LAIS.
+  Its VRAM/RAM/NVMe expert placement is distinct from LAIS's persistent
+  Hot/Warm/Cold model lifecycle and MUST NOT bypass storage safeguards.
+- In an isolated lab, pin the engine versions and model hashes. Compare
+  the same supported Qwen4 GGUF and quantization with llama.cpp using matched
+  prompts, context, sampling, output limits, cache state and MTP settings.
+  Measure CPU, AMD Vulkan (including the RX 6900 XT eGPU), NVIDIA Vulkan
+  and CUDA, hybrid CPU/GPU, and multi-GPU only if supported; verify actual
+  device selection, transfer overhead and CPU fallback. A larger MoE model
+  with controlled NVMe streaming and distributed expert workers are separate,
+  optional research cases, not prerequisites.
+- Record cold/warm startup, prefill/decode, TTFT, TTCS with independently
+  validated correctness, peak RAM/VRAM, storage I/O and cache hit rates,
+  long-context and restart behavior, repeated runs and raw evidence.
+  Record unsupported or blocked combinations explicitly. Validate numerical
+  drift independently; throughput alone does not establish a benefit.
+- Study hardware-aware placement planning, measured tuning, versioned
+  hardware/model/backend-specific profiles, expert caching/prefetch and
+  CPU/GPU/SSD overlap; evaluate multiple independent NVMe drives and KV-cache
+  reuse. Consider a separate backend-agnostic planning/tuning specification
+  even if Colibrì is not adopted.
+- Keep production LAIS local-first and dependency-free under the existing
+  runtime constraints. The C inference core does not establish ISO C89
+  compatibility; the upstream Python launcher/gateway conflicts with LAIS
+  requirements. Do not introduce Python, Node.js/npm, automatic installs,
+  downloads, new default services or silent precision/routing changes.
+  Review upstream licensing and model terms before any reuse.
+- Deliver a reproducible comparative report and an explicit GO/NO-GO
+  recommendation. Only a demonstrated benefit and separately approved
+  architecture decision may authorize an optional native adapter or any
+  implementation. No full inference-engine rewrite is planned.
+
+Research references: [tuning and placement](https://github.com/JustVugg/colibri/blob/main/docs/tuning.md),
+[benchmark protocol](https://github.com/JustVugg/colibri/blob/main/docs/benchmarking.md),
+[cluster mode](https://github.com/JustVugg/colibri/blob/main/docs/cluster.md).
