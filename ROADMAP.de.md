@@ -82,3 +82,69 @@ ausdrücklicher Freigabe beginnen.
 Forschungsreferenzen: [Tuning und Platzierung](https://github.com/JustVugg/colibri/blob/main/docs/tuning.md),
 [Benchmark-Protokoll](https://github.com/JustVugg/colibri/blob/main/docs/benchmarking.md),
 [Cluster-Modus](https://github.com/JustVugg/colibri/blob/main/docs/cluster.md).
+
+## Nach 1.1.0 — zurückgestellte Architektur: maschinenlesbare Capability-Verträge (2026-12-25)
+
+**Status:** OPEN / bis zur vollständigen Abnahme und Freigabe von 1.1.0
+zurückgestellt. Keine Änderung des aktuellen Kandidaten, der C2-Abnahmekriterien,
+der Gates N1–N4 oder der Launcher-Laufzeit. Dieser Eintrag autorisiert weder
+Implementierung noch C89-Rewrite; zuerst eine gesonderte Architekturentscheidung
+und einen Meilenstein freigeben.
+
+Die Abnahme von 1.1.0 zeigte eine wiederkehrende Mehrdeutigkeitsklasse,
+wenn Maschinenentscheidungen auf menschenlesbarer Backend-Hilfe beruhen:
+Aliase, Zeilenumbrüche, Optionsverweise in Klammern, widersprüchliche
+Deklarationen und Reichweite von Negationen. Eine wachsende Liste von
+Textmusterkorrekturen ersetzt keinen verlässlichen normativen Vertrag.
+Dies sind synthetische Abnahmebefunde, kein Nachweis eines Fehlers eines
+tatsächlich installierten Backends.
+
+- Einen versionierten, größenbegrenzten, explizit spezifizierten
+  INI-Capability-Vertrag (oder eine verifizierte strukturierte
+  Upstream-Capability-Schnittstelle) für Maschinenentscheidungen bevorzugen.
+  Hilfetext dient der Information und darf Diagnosen belegen; er darf für
+  sich allein weder Berechtigungen noch verifizierte Unterstützung begründen.
+  Wo eine autoritative Schnittstelle fehlt, explizite Backend-/Versionsadapter
+  mit tatsächlich beobachteter Evidenz qualifizieren, statt einen universellen
+  Hilfeparser zu versprechen.
+- Strikte Grammatik, Kodierung, Längen- und Zahlengrenzen, Pflichtfelder,
+  eindeutige Schlüssel/Abschnitte, kanonische Serialisierung, enumerierte
+  Zustände (SUPPORTED, UNSUPPORTED, UNKNOWN), typisierte Wertebereiche und
+  explizite Bedeutung von Null-/Deaktivierungswerten spezifizieren.
+  Ungültige, fehlende, veraltete, widersprüchliche oder mehrdeutige
+  Pflichtevidenz ablehnen; keine stillen Defaults, Trunkierungen, Fallbacks
+  oder teilweise Hochstufung von Fähigkeiten.
+- Capability-Evidenz an die tatsächliche Executable-Identität (aufgelöster
+  Pfad, Version/Build und gegebenenfalls Integritätshash), Backend/Gerät,
+  Adapter-/Schema-Revision, Qualifikationsherkunft und effektive Einstellungen
+  binden. Eine benutzereditierte INI ist Sollkonfiguration, kein Nachweis
+  der Unterstützung. Bei Identitäts-/Konfigurationsdrift invalidieren;
+  Neuentdeckung nur lesend und soweit erforderlich separat autorisiert.
+  Fähigkeit, Berechtigung und tatsächlichen Laufzeiterfolg getrennt behandeln.
+- Kleine begrenzte Funktionen mit expliziten Eingaben/Ausgaben, Fehlercodes,
+  Besitzregeln und Seiteneffekten spezifizieren: Parsing -> Validierung ->
+  Fähigkeitsermittlung -> Planen -> Ausführen. Validierung/Entscheidung
+  bleiben ohne Prozess- oder Speicheroperationen. Start und Doctor verwenden
+  dieselbe autoritative Entscheidung; nur unabhängig autorisierte und
+  validierte Pläne ausführen.
+- Nach 1.1.0 eine ISO-C89-Single-Binary-Implementierung oder kleine gemeinsam
+  nutzbare C89-Komponente evaluieren, ohne den laufenden Launcher zu ändern
+  oder Python-/Node-/Paketmanager-Abhängigkeiten einzuführen. C89 allein
+  garantiert keine Sicherheit; entscheidend sind formaler Vertrag und
+  getestete Invarianten. CLI-/Konfigurationskompatibilität und
+  Storage-/Recovery-Invarianten erhalten.
+- Vorgeschlagene Abnahme: reale lesende Identitäts- und Capability-Evidenz,
+  positive/negative/Grenzfall-Fixtures, Schema-Roundtrips, Duplikate/Unbekannt/
+  Überlauf/Trunkierung, veraltetes oder ausgetauschtes Executable,
+  widersprüchliche Evidenz sowie Formatäquivalenztests (metamorphische Tests)
+  für verbleibende menschenlesbare Adapter. Fehlende Pflichtfähigkeit
+  blockiert die Ausführung. Übereinstimmung von Start/Doctor und
+  Seiteneffektfreiheit bei Ablehnung prüfen. Alle bisherigen Regressionen
+  erhalten; synthetische Evidenz von separat autorisierter nativer
+  Qualifikation trennen. Keine produktiven Modell-, NAS-, Installations-
+  oder Downloadoperationen im Rahmen dieses Entwurfs.
+
+Leitsatz: Menschenlesbare Ausgaben dienen der Information, maschinenlesbare
+Verträge der Steuerung. Versionierte Capability- und Abnahmeschnittstellen
+nach dem Release mit NUNTIUS abstimmen, ohne neue Abhängigkeit oder
+Vertrauensbeziehung.
