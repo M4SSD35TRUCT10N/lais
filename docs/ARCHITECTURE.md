@@ -2,7 +2,7 @@
 
 [Deutsch](ARCHITECTURE.de.md)
 
-**Scope:** implemented version 1.0.x, Windows 11 x64.
+**Scope:** implemented version 1.1.0, Windows 11 x64.
 
 LAIS is deterministic orchestration, not the inference engine or the
 coding agent. The root file `lais.cmd` contains a CMD bootstrap and an

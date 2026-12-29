@@ -20,7 +20,7 @@ Künftige Funktionen und Architekturänderungen erfordern eine freigegebene
 Spezifikation und einen eigenen Meilenstein. Keine verbindlichen Termine
 oder Kompatibilitätszusagen über das dokumentierte Release hinaus.
 
-## 1.1.0 — vorgemerkte Ergänzungen aus dem Praxisbetrieb
+## 1.1.0 — begrenzte Freigabe
 
 - Deregistrieren und kanonische ID umbenennen (nur Metadaten); explizite verifizierte Hot-zu-Warm-Kopie.
 - [Implementierungsauftrag für Agenten](docs/agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.de.md) — CLI-Vertrag, Sicherheit, Recovery und Abnahmekriterien.
@@ -29,7 +29,7 @@ oder Kompatibilitätszusagen über das dokumentierte Release hinaus.
 - [Ausführungsfähigkeiten und Shell-Vorabprüfung](docs/agents/LAIS-1.1-EXECUTION-CAPABILITIES-TASK.de.md) — tatsächliche Launcher-/Toolumgebung ermitteln, begrenzte Capability-Nachweise an Agenten übergeben; fehlende Tools und Shell-Konflikte klassifizieren, geladene Skills von installierten unterscheiden. Keine Rechteerweiterung oder automatische Toolinstallation.
 - [Kontext- und Cache-Profile](docs/agents/LAIS-1.1-CONTEXT-CACHE-TASK.de.md) — effektive Grenzen, begrenzter RAM-Prompt-Cache, getrennte Messung von Prefill/Verdichtung/Neulesen, 128k-Evaluierung, kein automatischer Disk-Cache oder stiller Fallback.
 - **Abgeschlossener lokaler Coding-Vergleich (2026-12-24):** verlässliche Unterstützung allgemeiner Modelle und reproduzierbare Inferenz im untersuchten Labor gegenüber zusätzlichen spezialisierten Coding-Modellen priorisieren. Kein vierter Wiederholungslauf derselben komplexen Aufgabe; keine Änderung des Default-Modells oder pauschale Modellqualitätsaussage. Begrenzte Fortsetzungsdiagnose und unabhängige Kaltabnahme übernehmen, nicht die fehlgeschlagenen Implementierungen. Weitere Kontext-/Profilqualifizierung optional, gesondert freizugeben; siehe verlinkte Nachweis-, Capability- und Kontext-Aufträge.
-- Explizite Implementierungsfreigabe abwarten. Funktionsstopp für 1.0.1 und bestehendes Release bleiben unverändert.
+- **Begrenzte Betriebsfreigabe.** Recovery nach realem Hostneustart oder physischem Stromausfall unter Last bleibt ungeprüft (N2). [F1a, E12, K8, N2, N5](RELEASENOTES.de.md).
 
 ## Nach 1.1.0 — zurückgestellte Forschung: Colibrì (2026-12-25)
 

@@ -5,7 +5,7 @@
 **Muss ich für den Chat programmieren können?**
 Nein. Nach Einrichtung LAIS öffnen, ein passendes Profil starten, warten
 und den Browser-Chat in einem zweiten LAIS-Fenster öffnen. Die
-[Anleitung](guides/LAIS-1.0.1-Anwenderhandbuch-DE.pdf) erklärt beide Fenster.
+[Anleitung](guides/LAIS-1.1.0-Anwenderhandbuch-DE.pdf) erklärt beide Fenster.
 
 **Warum bleibt ein Fenster offen?**
 Darin läuft der KI-Server. Nach Ende der Antwort den Chat schließen und

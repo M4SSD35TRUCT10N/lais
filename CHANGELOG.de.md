@@ -2,6 +2,25 @@
 
 [English](CHANGELOG.md)
 
+## 1.1.0 · 30.12.2026
+
+**Begrenzte Betriebsfreigabe.** Recovery nach realem Hostneustart oder physischem Stromausfall unter Last bleibt ungeprüft (N2). [74 PASS, 0 FAIL, 5 BLOCKED](RELEASENOTES.de.md)
+
+- [K10](docs/guides/K10.de.md) prüft OpenCode 2.x über die autorisierte CLI und bindet das Ergebnis an die Programmdatei. Bun-PE-Metadaten dienen der Diagnose.
+- [K9](docs/guides/K9.de.md) legt das offizielle Windows-x64-Vulkan-Archiv b13642 fest. Alle 52 Komponentenhashes stimmen mit K8 überein. Server-Setup und Updates erfordern die geprüfte Paketidentität.
+- [K8](docs/guides/K8.de.md) bindet Cache-Unterstützung an einen versionierten Katalog und den exakten lokalen Binärbestand. Explizite Null und Standardwerte sind unabhängig. Unqualifizierte Pakete bleiben gesperrt.
+- K7 unterscheidet in der Backend-Hilfe zwischen Optionsspalten und umgebrochenen Verweisen. Die neue Testaufnahme erfasst auch das Schalterpaar für den Prompt-Cache und die RAM-Vorgaben. [K7-Bericht](docs/guides/K7.de.md).
+
+- K3 sperrt offene Zielkopien auch bei Journalverlust. Die Cache-Prüfung übersah einige widersprüchliche Deklarationen. [K3-Bericht](docs/guides/K3.de.md).
+
+- K2 entwertet Speicheraufträge vor der Bereinigung und prüft Belege bei der Veröffentlichung von Prüfsummen erneut. Beide gültigen Crush-Vorlagen erreichten den simulierten Adapter. Die Prüfung umfasst umgebrochene Backend-Hilfe. [K2-Bericht](docs/guides/K2.de.md).
+
+- Journal- und Manifestprüfung, Laufbelege, Fehlerdiagnose, Gerätepfade, Suchfehler, Kontextgrenzen und Cache-Belege korrigiert. [Korrekturbericht und Anforderungsmatrix](docs/guides/CORRECTION.de.md).
+
+- Umbenennen und Austragen mit Wiederherstellung nur für Metadaten sowie geprüfte Hot-zu-Warm-Kopie ergänzt.
+- Geprüfte Fixture-Registrierung, unabhängige Coding-Abnahme, Nachweise in Schema 2 und lokales Werkzeuginventar ergänzt.
+- Begrenzten RAM-Prompt-Cache und fünf synthetische Cache-Proben ergänzt. Prüfung der übergeordneten Pfade für Windows-Trennzeichen korrigiert. Siehe [Umstieg und Grenzen](docs/guides/CANDIDATE.de.md).
+
 ## 1.0.1 — 22.12.2026
 
 - Dokumentationskorrektur: einheitliche englische und deutsche Fassungen
@@ -59,7 +78,7 @@ verweisen, verbleiben im privaten Entwicklungsarchiv.
 
 ## 0.6.0-rc5 — CLI-Bugfix (22.12.2026)
 
-- Fehlender --recover-Standard bei Sync und Reclaim behoben. Parser initialisiert alle neuen Storage-Schalter typisiert.
+- Fehlender Standardwert für --recover bei Sync und Reclaim behoben. Parser initialisiert alle neuen Storage-Schalter typisiert.
 
 - Native RC4: 92 C-Tests erfolgreich, erster echter Transfer scheiterte am Boolean-Binding vor Schreibbeginn. Warm-Datei intakt.
 

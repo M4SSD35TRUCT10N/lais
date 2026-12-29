@@ -1,6 +1,61 @@
-# LAIS 1.0.0 — Freigabe- und Teststatus
+# LAIS — Freigabe- und Teststatus
 
 [English](TESTSTATUS.md)
+
+## 1.1.0 · Entscheidung vom 30. Dezember 2026
+
+Enrico Lefass genehmigt den [begrenzten Betriebsumfang](../RELEASENOTES.de.md). Unabhängige Abschlussmatrix für K10-15F2E2800206 mit **74 PASS, 0 FAIL, 5 BLOCKED**. Die Versionsanhebung ändert keine Funktionen. Der Offline-Selftest des Launchers 1.1.0 bestand alle 67 nummerierten Szenarien unter Windows PowerShell 5.1 mit Exitcode 0.
+
+| Bereich | Befund |
+|---|---|
+| N1 | Isolierte Neuinstallation und Rückbau mit prozesslokalem PATH, ohne Migration der Produktion. |
+| N2 | Prozessneustart, SMB, Laufwerkszuordnung und Rechteverweigerung geprüft. Hostneustart und physischer Stromausfall unter Last weiterhin BLOCKED. Keine uneingeschränkte Betriebsfreigabe. |
+| N3 | Technisch anerkannt. OpenCode 2.6.7 mit b13642 und lokalem 4B-Modell, Kontext 16384, KV f16 und 0 MiB RAM-Prompt-Cache. Vier Bearbeitungen, 5/15 auf 15/15, zusätzlicher Grenztest 16.777.216/16.777.216. Interaktive TTCS 821,2671863 s einschließlich manueller Freigaben. Der frühere abgebrochene Lauf bleibt abgelehnt. |
+| N4 | Funktionale Inferenz mit 4B-Modell und Vergleich 0/1024 MiB. Kein Nachweis maximaler Kapazität. |
+
+N3 wich vom Verfahren ab. Fünf Projektregeln blieben trotz geforderter Einzelbestätigung gespeichert. Sieben Bestätigungen wurden angegeben, die genaue Anzahl ist ungeprüft. Drei Syntaxfehler bei Shell-Aufrufen widersprechen der Angabe von null Fehlversuchen. Die gespeicherte Anweisung hatte ein abschließendes Leerzeichen. Das Zeitmaß gilt ausschließlich für diesen interaktiven Lauf. Keine erkennbare menschliche Codekorrektur. Das Labor wird nicht wiederverwendet. Private Originale und temporäre Berechtigungsdaten erst nach bestätigter externer Sicherung zurückbauen.
+
+F1a (zeitliche Reihenfolge), E12 (zusätzlicher Coverage-Vertrag), K8 (automatische Übergabe) und N5 (optionale Profilierung) bleiben neben N2 BLOCKED. Die folgenden Berichte beschreiben frühere Prüfstände.
+
+## K10 · 29. Dezember 2026
+
+Die [OpenCode-Prüfungen](guides/K10.de.md) erkannten 2.6.6 und 2.6.7 auf isolierten Kopien mit Bun 1.4.4 übereinstimmend. Geprüft wurden lokale Update-Abfrage, aktiver Doctor und Startvorprüfung. Native Agentensitzungen waren zu diesem Zeitpunkt noch offen.
+
+## Entwicklungskandidat 1.1 · 25. Dezember 2026
+
+Die [K9-Paketqualifikation](guides/K9.de.md) umfasst lokale Prüfungen des Archivs, der Bereitstellung und der Wiederherstellung. Die unabhängige K8-Abnahme galt nur für den vorhandenen Bestand. [K8-Ergebnisse und Testgrenzen](guides/K8.de.md). Die unabhängige K7-Abnahme ergab 18 C2-Fehler in 905 Prüfungen und ein NO-GO. Die unabhängige [K6](guides/K6.de.md)-Prüfung ergab 16 C2-Fehler in 673 Prüfungen und ein NO-GO. Die unabhängige [K5](guides/K5.de.md)-Prüfung ergab 24 C2-Fehler in 569 Prüfungen und ein NO-GO. Die unabhängige [K4](guides/K4.de.md)-Prüfung ergab 40 C2-Fehler in 457 Prüfungen und ein NO-GO. Die unabhängige [K3](guides/K3.de.md)-Prüfung ergab 22 C2-Fehler in 329 Prüfungen und ein NO-GO. Die unabhängige [K2](guides/K2.de.md)-Prüfung ergab sechs Fehler in 235 Prüfungen und ein NO-GO. Die [erste Korrektur](guides/CORRECTION.de.md) erhielt am 25. Dezember ein unabhängiges NO-GO. Die folgenden Messungen gehören zum abgelehnten ersten Kandidaten.
+
+### Vergleichsbasis B66F52D30A64 · NO-GO
+
+Branch docs/lais-1.1-execution-capabilities auf `180dde1c732e890922932df5024ac8c3c105572f9486bf0eba8be898fa7d0714` mit lokalen Änderungen. Starterversion weiterhin 1.0.1. Windows x64 Build 26300, CMD-Einstieg und Windows PowerShell 5.1.26100.10248. Siehe [Anleitung](guides/CANDIDATE.de.md).
+
+- SHA-256 des Ausgangsstarters `a2b29aad10e0ea32d4f209f4bfd08afedd40741a7a7e22b87e0f56336480e7be`.
+- SHA-256 des Kandidaten `b66f52d30a646d8fd95d5ac6fa3c6d8453ddd2f7c4a48b47e8a4e9258f77b9d5`. 0 Parserfehler. Alle 6431 Zeilenenden CRLF. 17 bisherige Testfunktionen anhand des geparsten Quelltexts verglichen. Keine Änderungen.
+
+~~~powershell
+.\lais.cmd selftest
+.\lais.cmd help
+git diff --check
+git diff --exit-code HEAD -- fixtures/probe-c89
+gcc.exe -std=c89 -pedantic-errors -Wall -Wextra -Werror range.c check.c -o check.exe
+.\check.exe
+~~~
+
+Die ersten vier Befehle liefen im Checkout mit Exit 0. Die letzten beiden ausschließlich in einer frischen temporären Kopie. GCC 10.3.0 (tdm64-1), x86_64-w64-mingw32, Kompilierung Exit 0 und erwarteter Ausgangsfehler mit 5/15 und Exit 1. Alle drei Originaleingaben stimmten mit SHA256SUMS überein. Die integrierte Vorprüfung reproduzierte den Fehler und lehnte ein vorhandenes Build-Verzeichnis ab. Temporäre Windows-Fixtures mit Junction am Ziel oder im übergeordneten Pfad wurden abgelehnt.
+
+Ausgangsbasis und Kandidat bestanden alle bisherigen Tests einschließlich D1–D7, 36 Recovery-, 81 A/B-, 110 C-Prüfungen in 17 Szenarien und 25 CLI-Listenfällen. Der Abschlusslauf bestand zusätzlich zwölf neue nummerierte Szenarien.
+
+| Gruppe | Szenarien | Nachweise |
+|---|---:|---|
+| Lifecycle | 4 | CLI, Ablehnung, Marker, Sperren, Legacy-Assets, ID-Wiederverwendung, vier Katalog- und fünf Demote-Abbruchpunkte, Manipulation und unterbrochene Wiederherstellung |
+| Fixtures | 2 | Offline-Registrierung, ursprüngliche Ablehnung, Pfade, Eingabehashes, Konfigurationsabweichungen |
+| Nachweise | 2 | Simulierter Compiler und Adapter, Funktionsgrenzen und Header, Prozess- und Templatefehler, Änderungen, Widerspruch und abgeschnittene Antwort |
+| Fähigkeiten | 2 | Synthetische EXE-Dateien, Skills, fehlende Werkzeuge, unbekannte Metadaten, Wiederherstellung der Prozessumgebung |
+| Cache | 2 | Simulierte Version und Hilfe, Grenzen, fünf Testantworten, fehlende und doppelte Telemetrie, dezimale Millisekunden |
+
+Ein Entwicklungslauf zeigte JSON-Zeitwerte vom Typ Decimal in PowerShell 5.1. Der Parser erhält diese nun. Die Wiederherstellung nach Veröffentlichung übersprang korrekt den Katalogschreibvorgang. Der Test unterbricht die Wiederherstellung nun vor ihrem Fortschritt erneut.
+
+**Freigabeprüfungen stehen aus.** Keine Installation oder Prüfung des installierten PATH, physische Wiederherstellung über mehrere Volumes und SMB, echte Backend-Version und Hilfe, GPU, Agenten-Shell, Adapterdialoge oder Cache-Leistungsmessung. Der simulierte Erfolg belegt weder Modellqualität noch eine funktionierende Lösung. Externe Programme können Dateien während der Prüfung austauschen. Lokale Einstellungen und Logs privat halten. Epochen erhalten und Konsistenz beim Zurücksetzen prüfen. Native Prüfungen, Version und Release benötigen jeweils die Freigabe des Eigentümers.
 
 **Datum:** 22.12.2026 · Zielplattform: Windows 11 x64.
 

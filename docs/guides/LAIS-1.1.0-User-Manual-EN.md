@@ -1,9 +1,9 @@
 # LAIS
 ## Local Artificial Intelligence Starter
 
-**User manual | Version 1.0.1**
+**User manual | Version 1.1.0**
 
-Text edition · Version 1.0.1 · 22 December 2026  
+Text edition · Version 1.1.0 · 30 December 2026
 Enrico Lefass · Windows 11 x64
 
 **Your AI. Your computer. Your decision.**
@@ -16,6 +16,17 @@ This manual explains everyday use of an already configured local AI and its setu
 - Chapters 04–06: Setup and model launch
 - Chapters 07–11: Models, storage and maintenance
 - Chapters 12–16: Agents, diagnosis and reference
+
+## 1.1.0 | Before upgrading
+
+**Limited operational approval.** Recovery after a real host restart or power loss under load is unqualified. Finish pending operations with their corresponding trusted version before switching. Back up the launcher, configuration, catalogue and evidence together. Stop if ownership is uncertain. Preserve journals and authorization records. A pending destination stays blocked even if its journal disappears.
+
+Start and Doctor require the qualified llama.cpp b13642 Windows x64 Vulkan package with 52 verified components. Keep the last working set on UNKNOWN. RAM prompt cache (--cache-ram, 0 to 16384 MiB, default 1024) is separate from KV and file caches. 0 disables RAM prompt cache under the verified profile. Check effective context and headroom before using an agent.
+
+OpenCode 2.x is checked through unambiguous --version output. Bun 1.4.4 identifies the runtime. Use lais doctor --agent-version only for trusted programs. Review the path and SHA-256 before granting consent. Unclear program versions block launch. Tool and skill discovery cannot establish automatic delivery.
+
+For coding comparisons use the unchanged fixtures\probe-c89 reference and a fresh local work directory per attempt. Allow only trusted isolated projects. See [Operation and recovery](CANDIDATE.md) for enrollment, independent validation and limits.
+
 
 # 01 | Your first chat
 *For everyone · No programming skills required*
@@ -113,7 +124,7 @@ LAIS 1.0 is a single CMD file using Windows PowerShell 5.1 and .NET. No separate
 First compute the release archive's SHA-256 in PowerShell:
 
 ```powershell
-Get-FileHash .\LAIS-v1.0.1.zip -Algorithm SHA256
+Get-FileHash .\LAIS-v1.1.0.zip -Algorithm SHA256
 ```
 
 Compare with the .sha256 file for that exact archive. A hash proves byte equality, not the trustworthiness of a source.
@@ -443,7 +454,7 @@ Benchmark classes: cold = restart without prior chat request, warm = pre-warmed,
 
 ## Read the selftest
 
-Actual RC4 Windows selftest (shortened; same scenarios in 1.0.1):
+Actual RC4 Windows selftest (shortened; historical example):
 
 ```text
 Synthetisches Testbundle: fixture-model
@@ -482,6 +493,9 @@ Server and benchmark logs are under Tools\logs, separated by session. Doctor ass
 | lais init [AGENT] [--ctx N or --64k] [--plan] | Project configuration for OpenCode/Crush; Apogee without context options. |
 | lais bench api --cache STATE | API benchmark. |
 | lais bench coding --cache STATE [--agent AGENT] | Coding benchmark in prepared probe project. |
+| lais capabilities --json | Inspect tools and skills passively. |
+| lais bench fixtures | List enrolled test directories. |
+| lais bench cache --cache cold | Send five requests to a fresh local session. |
 
 PROFILE: dual, solo, dense, mobil. AGENT: opencode, apogee, crush. PACKAGE: llama, opencode, apogee, crush. STATE: cold, warm, unknown.
 
@@ -506,6 +520,11 @@ PROFILE: dual, solo, dense, mobil. AGENT: opencode, apogee, crush. PACKAGE: llam
 | lais storage reclaim ID --tier 1 or 2 --plan or --apply [--recover] | Remove copy only if all conditions are met. |
 | lais storage maintain --plan or --apply [--reclaim [--include-cold]] | Maintenance; deletion only with explicit reclaim. |
 | lais sync --pull/--archive/--promote ID --plan or --apply [--recover] | Transfer/verify complete bundle; keep source. |
+| lais model rename ID NEWID --plan | Check a new identifier. |
+| lais model unregister ID --plan | Preview removal of registration, aliases and policy. Files remain. |
+| lais sync --demote ID --plan | Plan a verified Hot to Warm copy. Hot remains. |
+
+After review replace --plan with --apply. Rename and unregister reset usage and residence. Observe again before reclaim.
 
 MODE: adaptive, persistent, fixed, manual. FILE... means at least one filename; supply every split part. A unique registered alias can replace ID. Alternatives in the table are not literal command strings. --recover requires --apply and matching pending transaction; --reclaim requires --apply, --include-cold requires --reclaim. Tier 3 is not a direct inference path.
 
@@ -533,4 +552,4 @@ LAIS is free software under the ISC license. Optional third-party programs and m
 
 Capture original screenshots on the target Windows system: menu (01), server near/at readiness (01), browser chat with harmless example question (02), setup confirmation (04), status and storage plan (08–09), compact SHA-256 display (10) and selftest scenarios (13). Anonymize personal paths and contents before publication. Console excerpts in this text edition are actual source/test evidence in text form, not screenshots.
 
-[Deutsch (Markdown)](LAIS-1.0.1-Anwenderhandbuch-DE.md) · [Deutsch (PDF)](LAIS-1.0.1-Anwenderhandbuch-DE.pdf)
+[Deutsch (Markdown)](LAIS-1.1.0-Anwenderhandbuch-DE.md) · [Deutsch (PDF)](LAIS-1.1.0-Anwenderhandbuch-DE.pdf)

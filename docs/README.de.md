@@ -4,8 +4,20 @@
 
 ## Bedienung
 
-- [Anwenderhandbuch (Markdown)](guides/LAIS-1.0.1-Anwenderhandbuch-DE.md)
-- [Anwenderhandbuch (PDF)](guides/LAIS-1.0.1-Anwenderhandbuch-DE.pdf)
+- [K10-Versionsnachweis für OpenCode](guides/K10.de.md)
+- [K9-Paketnachweis und Setup-Pin](guides/K9.de.md)
+- [K8-Fähigkeitsvertrag und Grenzen](guides/K8.de.md)
+- [K7 vor dem NO-GO](guides/K7.de.md)
+- [K6-Korrektur vor dem NO-GO](guides/K6.de.md)
+- [K5-Korrektur vor dem NO-GO](guides/K5.de.md)
+- [K4-Korrektur vor dem NO-GO](guides/K4.de.md)
+- [K3-Korrektur](guides/K3.de.md)
+- [K2-Korrektur](guides/K2.de.md)
+
+- [Korrekturbericht und Anforderungsmatrix](guides/CORRECTION.de.md)
+
+- [Anwenderhandbuch (Markdown)](guides/LAIS-1.1.0-Anwenderhandbuch-DE.md)
+- [Anwenderhandbuch (PDF)](guides/LAIS-1.1.0-Anwenderhandbuch-DE.pdf)
 - [Kurzreferenz](../lais_quickstart.md) — wird bei Setup kopiert
 - [Häufige Fragen](FAQ.de.md)
 - [Agentenmatrix](guides/AGENT-MATRIX.de.md) — datierter Vergleich, keine Funktionsgarantie
@@ -28,10 +40,13 @@
 - [Release-Checkliste](guides/RELEASE-CHECKLIST.de.md)
 - [Agentenablauf](agents/README.de.md)
 - [Übergabestatus](agents/STATE.de.md)
-- [Vorgemerkter Auftrag 1.1: Storage-Lebenszyklus](agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.de.md) — separate Freigabe erforderlich
+- [Auftrag 1.1: Storage-Lebenszyklus](agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.de.md)
 - [Aufgabenvorlage](agents/TASK-TEMPLATE.de.md)
-- [Vorgemerkter Auftrag 1.1.0: Coding-Benchmark-Fixtures](agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.de.md) — separate Freigabe erforderlich
-- [Vorgemerkter Auftrag 1.1.0: Coding-Benchmark-Nachweise](agents/LAIS-1.1-BENCHMARK-EVIDENCE-TASK.de.md) — separate Freigabe erforderlich
+- [Auftrag 1.1.0: Coding-Benchmark-Fixtures](agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.de.md)
+- [Auftrag 1.1.0: Coding-Benchmark-Nachweise](agents/LAIS-1.1-BENCHMARK-EVIDENCE-TASK.de.md)
+- [Ausführungsfähigkeiten](agents/LAIS-1.1-EXECUTION-CAPABILITIES-TASK.de.md)
+- [Kontext und Cache](agents/LAIS-1.1-CONTEXT-CACHE-TASK.de.md)
+- [Betriebsanleitung 1.1.0](guides/CANDIDATE.de.md)
 - [Repository-Regeln](../AGENTS.de.md)
 
 ## Private lokale Historie

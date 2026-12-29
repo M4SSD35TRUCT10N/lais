@@ -2,6 +2,17 @@
 
 [Deutsch](RELEASE-CHECKLIST.de.md)
 
+**Limited operational release.** Recovery after an actual host restart or physical power loss under load remains unqualified (N2). [1.1.0](../../RELEASENOTES.md)
+
+## Additional 1.1 checks
+
+- [ ] Review [K9](K9.md) against the original archive and [K8](K8.md), replay all 905 historical and 698 embedded expectations with text checks isolated, and independently test production identity, update refusal, rollback and the setup pin. Recheck editorial changes since D6 passed for K2. For unrestricted operation require N2, N3 and N4. Deployment requires N1 and a separate authorization.
+
+- [ ] Review the [Correction report and requirement matrix](CORRECTION.md). Assess the nine open items separately. Resolve pending work from earlier launchers before switching.
+
+- [ ] Follow the [candidate guide](CANDIDATE.md). Verify extracted `fixtures/probe-c89` against all three original SHA-256 values and the manifest. Exclude binaries, local settings, work copies and solutions.
+- [ ] Review schema 2 reports, storage recovery, Windows tool shells, native backend help, actual context and memory. Repeat offline tests after any version change. Require separate owner sign-off.
+
 ## Source and artifacts
 
 - [ ] Verify approved version and scope; no unrelated changes.
@@ -34,8 +45,7 @@ $LASTEXITCODE
 ```
 
 Use the actual existing tools root instead of the example. Confirm the
-intended launcher replacement; keep the prior backup. No tool reinstall
-or model migration is required for 1.0.0 -> 1.0.1. From a new terminal:
+intended launcher replacement; keep the prior backup. Check b13642 and resolve pending work before switching. From a new terminal:
 
 ```powershell
 where.exe lais
@@ -44,7 +54,7 @@ $LASTEXITCODE
 lais doctor
 ```
 
-Check version 1.0.1 and intended path. If native validation fails, do not
+Check version 1.1.0 and intended path. If native validation fails, do not
 publish; stop activity and restore the previous starter and quickstart
 from backup. See [release notes](../../RELEASENOTES.md).
 

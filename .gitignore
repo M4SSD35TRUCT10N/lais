@@ -18,6 +18,7 @@
 /crush.exe
 /catalog.json
 /storage.json
+/benchmark.json
 /.lais-storage.lock
 /.lais-*
 /crushrc
