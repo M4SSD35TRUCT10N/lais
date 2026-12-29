@@ -10,3 +10,6 @@ docs/history/** export-ignore
 fixtures/probe-c89/AGENTS.md -text
 fixtures/probe-c89/check.c -text
 fixtures/probe-c89/range.c -text
+
+# Preserve the original C2 probe streams and capture metadata.
+fixtures/cache-help/* -text

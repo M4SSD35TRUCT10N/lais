@@ -1,6 +1,22 @@
-# LAIS – Speicherhierarchie (1.0.x)
+# LAIS – Speicherhierarchie (1.1.0)
 
 [English](ARCHITECTURE-STORAGE.md)
+
+## Lebenszyklus in 1.1.0
+
+Siehe [Befehle und Wiederherstellung](../guides/CANDIDATE.de.md). Unter exklusiver lokaler Sperre bindet die größenbegrenzte .lais-lifecycle.json in Schema 1 Selektor, IDs, Aktion, Konfiguration und Kataloghashes vor und nach der Änderung. Bis zur passenden Wiederherstellung sperrt der Starter verwaltete Zugriffe. Dem Journal folgen atomare Veröffentlichungen der .lais-epoch-ID.json für beide betroffenen IDs und des Katalogs. Zum Abschluss werden Zielzustand und Epochen geprüft. Epoch-Dateien auch nach Austragen aufbewahren. Ohne Epoche gelten alte Belege weiter. Mit Epoche zählen nur passende Belege. Der Hash erkennt widersprüchliche Zustände und setzt vertrauenswürdigen lokalen Besitz voraus. Demote verwendet copy-1-2. Transfer- und Reclaim-Journale in Schema 2 erfordern exakte skalare Typen, ID, Aktion, Manifest-Fingerprint, Epochenbindung und Token. Manifestmitglieder erfordern exakte Namen, Rollentexte, positive ganzzahlige Längen und SHA-256. Eine separate .lais-intent-TOKEN.json im vertrauenswürdigen lokalen Katalogverzeichnis bindet jede Transaktion einschließlich Lifecycle in Schema 1 an SHA-256 der exakten UTF-8-Journalbytes. LAIS prüft den Beleg vor Staging, Veröffentlichung, destruktiven Schritten und Abschluss. Bei Unterbrechung vor Journalanlage oder nach Entfernung kann ein verwaister Beleg verbleiben. Ein Beleg allein berechtigt nie zur Wiederaufnahme.
+
+### K3-Quellwahl
+
+Status, Plan, Verifikation, Adoption, Quellwahl und Öffnen einer Sicherung prüfen Zieljournal und aktive lokale Freigabe. Jeder der beiden Belege sperrt die betroffene Kopie, auch bei ungültigem Inhalt. Ohne Journal bleibt ein Ziel mit aktiver Freigabe Pending. Bei entwerteter Freigabe mit Journal ist nur passende Bereinigung möglich. Nach Journalentfernung verleiht die entwertete Freigabe allein keine Rechte. Automatisches Ausweichen ist nur auf eine eigens geprüfte Kopie in einem laut Policy erlaubten Tier möglich. Explizite Auswahl weicht nie aus.
+
+### K2-Freigabe und Bereinigung
+
+Im lokalen Katalog liegt außerdem ein aktiver Beleg in Schema 1 je ID und Zieltier (.lais-active-ID-TIER.json) oder ein Katalogbeleg (.lais-active-catalog.json). Zuordnung, Token und Journalhash müssen exakt passen. Die exklusive Sperre umfasst Reservierung, Journalveröffentlichung und Ausführung. Ein bestätigter Fehler vor Veröffentlichung löst nur eine passende Reservierung. Ein Prozessabbruch in diesem Zeitraum kann eine Reservierung ohne Journal hinterlassen. Zur Eigentümerprüfung erhalten. Fehlende Belege niemals nachbilden.
+
+Vor der Journalentfernung benennt LAIS die aktive Datei im selben Verzeichnis atomar in .lais-retired-TOKEN.json um. Damit erlischt die Berechtigung zur Datenänderung. Bei noch vorhandenem Journal darf eine passende Wiederaufnahme nur den Endzustand prüfen und die Metadatenbereinigung abschließen. Ein entwerteter Reclaim lehnt neue Bündelmitglieder oder Residenz ab. Erst nach dem Journal werden entwerteter Beleg und Hashbeleg entfernt. Ein verwaister Hashbeleg nach einer Dateisperre erteilt auch zusammen mit einer exakten Kopie des alten Journals keine Berechtigung. Fehlen aktiver und entwerteter Beleg, bleibt eine Wiederholung gesperrt. Staging, Veröffentlichung und Bereinigung der Prüfsummendatei erfordern jeweils erneute Validierung. Die Prüfungen isolieren keine konkurrierenden nativen Schreiber.
+
+Belege, Journale und Staging erhalten. Vor einem Wechsel ältere offene Vorgänge nach Eigentümerprüfung mit dem zugehörigen vertrauenswürdigen Starter klären. Transferjournalen aus Schema 1 fehlt dieser Beleg. Der neue Starter kann sie nicht fortsetzen. Katalog- und Speicherschema bleiben unverändert. Der lokale Nachweis erkennt Journaländerungen bei vertrauenswürdigem lokalem Besitz. Er schützt nicht gegen Schreibzugriff auf beide Ablagen, sämtliche konkurrierenden Dateisystemänderungen oder Ausfälle über Volumegrenzen hinweg.
 
 **Stand:** 22.12.2026 · Implementierungsstand 1.0.0 (basierend auf RC4), unverändert in 1.0.1.
 **Autoritative Anforderungen:** genehmigter adaptiver Entwurf; historisch LAIS-0.6.0-TASK.md.

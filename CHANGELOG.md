@@ -2,6 +2,25 @@
 
 [Deutsch](CHANGELOG.de.md)
 
+## 1.1.0 · 2026-12-30
+
+**Limited operational release.** Recovery after an actual host restart or physical power loss under load remains unqualified (N2). [74 PASS, 0 FAIL, 5 BLOCKED](RELEASENOTES.md)
+
+- [K10](docs/guides/K10.md) checks OpenCode 2.x through its authorized CLI and binds the result to the executable. Bun PE metadata stays diagnostic.
+- [K9](docs/guides/K9.md) pins the official b13642 Windows x64 Vulkan archive. All 52 component hashes match K8. Server setup and updates require the reviewed package identity.
+- [K8](docs/guides/K8.md) binds cache support to a versioned catalogue and the exact local binary inventory. Explicit zero and default values are independent. Unqualified packages cannot be activated.
+- K7 distinguishes option columns from wrapped references in backend help. The new recording also covers the prompt cache switch pair and RAM defaults. [K7 report](docs/guides/K7.md).
+
+- K3 blocks a pending target even if its journal disappears. Its cache parser missed some contradictory declarations. [K3 report](docs/guides/K3.md).
+
+- K2 retires storage authorization before cleanup and rechecks evidence at checksum publication. Both valid Crush templates reached the simulated adapter. K2 checks wrapped backend help. [K2 report](docs/guides/K2.md).
+
+- Hardened transaction and manifest checks, run evidence, failure reporting, device names, discovery failures, context limits and cache observations. See the [Correction report and requirement matrix](docs/guides/CORRECTION.md).
+
+- Added metadata-only rename and unregister with recovery, plus verified Hot-to-Warm copy.
+- Added trusted fixture enrollment, independent coding gates, schema 2 evidence and local capabilities.
+- Added bounded RAM prompt cache settings and five synthetic cache probes. Fixed ancestor checks for Windows separators. See [migration and limits](docs/guides/CANDIDATE.md).
+
 ## 1.0.1 — 22 December 2026
 
 - Documentation fix: consistent English and German editions of maintained
@@ -200,6 +219,7 @@ state. Older referenced reports and raw logs remain in the private archive.
 - Structured startup diagnosis at listening signal, separating Fit/actual
   buffers, layer offloads, GPU/host memory and CPU fallback; machine-readable
   startup.json. Doctor uses associated startup.json; legacy sessions readable.
+- `--raw-log` restores unfiltered console output. Native arguments and `--verbose` remain unchanged. Session metadata records the console mode.
 - Real earlier Windows log fixture and simulated native starts passed.
   Native Windows acceptance pending.
 

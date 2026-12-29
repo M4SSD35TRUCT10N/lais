@@ -8,7 +8,7 @@ rem Copyright (c) 2026 Enrico Lefass
 rem Edit the default location here. "lais setup" can save a per-user override.
 set "LAIS_DEFAULT_TOOLS=C:\Tools"
 rem Set either tag to auto to propose the newest matching GitHub build.
-set "LAIS_LLAMA_TAG=b13375"
+set "LAIS_LLAMA_TAG=b13642"
 set "LAIS_OPENCODE_TAG=v2.5.1"
 rem Only the local, readable PowerShell section of this file is executed.
 rem Arguments are passed as data, never spliced into a command or script.
@@ -55,8 +55,8 @@ $ProjectDir = (Get-Location).ProviderPath
 $Utf8 = New-Object Text.UTF8Encoding($false)
 $Api = 'http://127.0.0.1:8080/v1'
 $AliasName = 'blade-coder'
-$WebAgent = 'LAIS-Windows/1.0.1'
-$LaisVersion = '1.0.1'
+$WebAgent = 'LAIS-Windows/1.1.0'
+$LaisVersion = '1.1.0'
 $script:RoundMetrics = @()
 $script:ToolTestPassed = $false
 $Profiles = @{
@@ -196,6 +196,7 @@ function ConvertFrom-LaisCatalogJson([string]$Json) {
 }
 
 function Load-LaisCatalog([string]$Root) {
+    Assert-LaisLifecycleClear $Root
 
     Assert-LaisLocalVolume $Root
     $path = Get-LaisCatalogPath $Root
@@ -204,7 +205,9 @@ function Load-LaisCatalog([string]$Root) {
     if ($item.PSIsContainer) { throw 'catalog.json ist kein File.' }
     if ($item.Length -gt 8388608) { throw 'Katalog zu gross.' }
     $json = [IO.File]::ReadAllText($path, $Utf8)
-    return ConvertFrom-LaisCatalogJson $json
+    $cat=ConvertFrom-LaisCatalogJson $json
+    foreach($e in $cat.Models.Values){ $e.Epoch=Get-LaisEpoch $Root $e.Id; $e.JournalRoot=$Root }
+    return $cat
 }
 
 function Save-LaisCatalog($Catalog, [string]$Root) {
@@ -383,7 +386,163 @@ function Show-LaisModelList($Catalog, [string]$Root) {
 }
 
 
+function Get-LaisDigest([string]$Text) {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($Utf8.GetBytes($Text))).Replace('-','') }
+    finally { $sha.Dispose() }
+}
+
+function Get-LaisEpoch([string]$Root,[string]$Id) {
+    if (!(Test-LaisCatalogId $Id)) { throw 'Epoch-ID ungueltig.' }
+    $path=Join-Path $Root ('.lais-epoch-'+$Id+'.json')
+    if (!(Get-LaisPlainItem $path)) { return '' }
+    $raw=Read-LaisSmallMetadata $path
+    Assert-LaisUniqueJsonMembers $raw
+    $data=ConvertFrom-Json $raw
+    Assert-LaisCatalogFields $data @('schema','id','token') 'Epoch'
+    if ($data.schema -isnot [int] -or $data.schema -ne 1 -or $data.id -isnot [string] -or $data.id -cne $Id -or
+        $data.token -isnot [string] -or $data.token -cnotmatch '\A[a-f0-9]{32}\z') { throw 'Epoch-Metadaten defekt.' }
+    return $data.token
+}
+
+function Assert-LaisLifecycleClear($Root) {
+    if ((Get-LaisPlainItem (Join-Path $Root '.lais-lifecycle.json')) -or (Get-LaisPlainItem (Join-Path $Root '.lais-active-catalog.json'))) {
+        throw 'Pending: Katalog gesperrt. Urspruenglichen model-Befehl mit --apply --recover wiederholen.'
+    }
+}
+
+# Bind the complete pre/post images including non-target entries. Keep schema 1.
+function Get-LaisLifecycleState($Root,$Opt) {
+    $file=Get-LaisCatalogPath $Root
+    $item=Get-LaisPlainItem $file
+    if (!$item -or $item.PSIsContainer -or $item.Length -gt 8388608) { throw 'Katalog fehlt oder zu gross.' }
+    $raw=[IO.File]::ReadAllText($file,$Utf8)
+    $cat=ConvertFrom-LaisCatalogJson $raw
+    $cfg=Load-LaisStorageConfig $Root
+    $configHash=if($cfg){Get-LaisDigest ([IO.File]::ReadAllText((Join-Path $Root 'storage.json')))}else{'none'}
+    $path=Join-Path $Root '.lais-lifecycle.json'
+    $before=Get-LaisDigest $raw
+    $new=$Opt.NewId
+    $committed=$false
+    if ($Opt.Recover) {
+        $intent=Read-LaisIntentText $path
+        Assert-LaisUniqueJsonMembers $intent
+        $j=ConvertFrom-Json $intent
+        $fields=@('schema','action','selector','old','new','before','after','config','oldEpoch','newEpoch','token','digest')
+        Assert-LaisCatalogFields $j $fields 'Lifecycle'
+        foreach($k in $fields[1..11]) { if($j.$k -isnot [string]){throw 'Journaltyp ungueltig.'} }
+        if ($j.schema -isnot [int] -or $j.schema -ne 1 -or $j.action -cne $Opt.SubCommand -or
+            $j.selector -cne $Opt.PolicyTarget -or $j.new -cne $new -or !(Test-LaisCatalogId $j.old) -or
+            $j.oldEpoch -cnotmatch '\A(?:[a-f0-9]{32})?\z' -or $j.newEpoch -cnotmatch '\A(?:[a-f0-9]{32})?\z' -or
+            $j.old -cne $j.old.ToLowerInvariant() -or $j.before -ceq $j.after -or
+            $j.before -cnotmatch '\A[A-F0-9]{64}\z' -or $j.after -cnotmatch '\A[A-F0-9]{64}\z' -or
+            $j.config -cne $configHash -or $j.token -cnotmatch '\A[a-f0-9]{32}\z' -or
+            $j.digest -cne (Get-LaisDigest (@(foreach($k in $fields[0..10]){$j.$k}) -join '|'))) {
+            throw 'Lifecycle-Journal oder Auftrag stimmt nicht.'
+        }
+        $proof=Get-LaisIntentProof $Root $j.token $intent $false
+        if ($proof.Closing -and $before -cne $j.after){throw 'Abgeschlossener Auftrag ohne Zielkatalog.'}
+        $old=$j.old
+        $committed=$before -ceq $j.after
+        if (!$committed -and $before -cne $j.before) { throw 'Katalogzustand unerwartet.' }
+        if ($committed -and ($cat.Models.ContainsKey($old) -or ($new -and !$cat.Models.ContainsKey($new)))) { throw 'Zielzustand ungueltig.' }
+    } else {
+        Assert-LaisLifecycleClear $Root
+        $old=Find-LaisCatalogIdByAlias $cat $Opt.PolicyTarget
+        if (!$old) { throw 'Modell fehlt.' }
+    }
+    if (!$committed) {
+        if ((Find-LaisCatalogIdByAlias $cat $Opt.PolicyTarget) -cne $old -or ($new -and (Find-LaisCatalogIdByAlias $cat $new))) { throw 'ID/Alias fehlt oder kollidiert.' }
+        $obj=ConvertFrom-Json $raw
+        $entry=$obj.Models.$old
+        $obj.Models.PSObject.Properties.Remove($old)
+        if ($new) {
+            $entry.Id=$new
+            $obj.Models | Add-Member -NotePropertyName $new -NotePropertyValue $entry
+        }
+        $post=ConvertTo-Json -InputObject $obj -Depth 20
+        if ($Utf8.GetByteCount($post) -gt 8388608) { throw 'Katalog zu gross.' }
+        $null=ConvertFrom-LaisCatalogJson $post
+        $after=Get-LaisDigest $post
+        if ($Opt.Recover -and $after -cne $j.after) { throw 'Fingerprint stimmt nicht.' }
+    }
+    $epochs=[ordered]@{}
+    $epochs[$old]=Get-LaisEpoch $Root $old
+    if ($new) { $epochs[$new]=Get-LaisEpoch $Root $new }
+    if (!$Opt.Recover) {
+        $j=[ordered]@{schema=1;action=$Opt.SubCommand;selector=$Opt.PolicyTarget;old=$old;new=$new;before=$before;after=$after;
+            config=$configHash;oldEpoch=$epochs[$old];newEpoch=[string]$epochs[$new];token=[guid]::NewGuid().ToString('N')}
+        $j.digest=Get-LaisDigest ($j.Values -join '|')
+    }
+    foreach($id in $epochs.Keys) {
+        $prior=if($id -eq $old){$j.oldEpoch}else{$j.newEpoch}
+        if ($epochs[$id] -cne $j.token -and ($epochs[$id] -cne $prior -or $committed)) { throw 'Epoch-Zustand unerwartet.' }
+    }
+    return @{Journal=$j;Path=$path;Catalog=$file;Image=$obj;Committed=$committed;Cfg=$cfg;Epochs=$epochs;Snapshot=($before+'|'+$configHash+'|'+$j.old+'|'+$j.after+'|'+($epochs.Values -join '|'))}
+}
+
+function Invoke-LaisLifecycle($Opt,$Root) {
+    $preview=Get-LaisLifecycleState $Root $Opt
+    $j=$preview.Journal
+    Write-Host ("Katalog "+$j.action+" "+$j.old+" -> "+$j.new+"; Modelle, Sidecars und Logs bleiben. Nutzung und Residenz neu beobachten.")
+    if ($j.new) { Write-Host 'Aliases und Policy bleiben. Alte ID wird kein Alias.' }
+    else { Write-Host 'Alle Aliases und Policy entfallen. Legacy-Dateistart bleibt moeglich.' }
+    Write-Host 'Offen: Leerlauf, Identitaet und Journale aller konfigurierten Tiers. Bei Cold inklusive NAS-Metadatenpruefung.'
+    if ($Opt.Plan) { Write-Host 'Plan: kein NAS-Zugriff, keine Aenderung.';return }
+    if (!(Confirm-Lais 'Metadaten pruefen und Katalog aendern?')) { Write-Host 'Abgelehnt.';return }
+    $lock=Get-LaisStorageLock $Root $true
+    try {
+        Assert-LaisStorageIdle
+        $state=Get-LaisLifecycleState $Root $Opt
+        if ($preview.Snapshot -cne $state.Snapshot -or ($Opt.Recover -and $state.Journal.digest -cne $j.digest)) { throw 'Zustand seit Vorschau geaendert.' }
+        $j=$state.Journal
+        $roots=Get-LaisStorageRoots $Root $state.Cfg
+        if ($state.Cfg.WarmMarker -and !$roots[2]) { throw 'Warm offline.' }
+        if ($state.Cfg.ColdRoot) { $roots[3]=Get-LaisColdRoot $state.Cfg }
+        foreach($base in $roots.Values) {
+            if (!$base) { continue }
+            Assert-LaisTransferDirectory $base
+            foreach($id in $state.Epochs.Keys) {
+                if (Get-LaisBundleBlocker @{Id=$id;JournalRoot=$Root} $base 0 -AllTiers) { throw 'Offene Tier-Transaktion.' }
+            }
+            Assert-LaisTransferDirectory $base
+        }
+        $raw=if($Opt.Recover){Read-LaisIntentText $state.Path}else{ConvertTo-Json -InputObject $j -Depth 10}
+        $proof=Get-LaisIntentProof $Root $j.token $raw (!$Opt.Recover)
+        $intent=@{Path=$state.Path;Text=$raw;Proof=$proof}
+        if ($proof.Closing) {
+            if (!$state.Committed){throw 'Katalogabschluss unklar.'}
+            Close-LaisIntent $intent
+            Write-Host 'Katalogabschluss verifiziert und bereinigt.'
+            return
+        }
+        if (!$Opt.Recover) { Publish-LaisIntent $intent $j }
+        Write-Host 'Pending: Lifecycle-Journal vorhanden.'
+        Invoke-LaisTransferCheckpoint 'intent'
+        foreach($id in $state.Epochs.Keys) {
+            Assert-LaisIntent $intent
+            if ($state.Epochs[$id] -cne $j.token) {
+                Write-LaisAtomicJson (Join-Path $Root ('.lais-epoch-'+$id+'.json')) ([ordered]@{schema=1;id=$id;token=$j.token})
+                Invoke-LaisTransferCheckpoint 'epoch'
+            }
+        }
+        Assert-LaisIntent $intent
+        if (!$state.Committed) {
+            if ((Get-LaisDigest ([IO.File]::ReadAllText($state.Catalog,$Utf8))) -cne $j.before){throw 'Katalog vor Publikation veraendert.'}
+            Write-LaisAtomicJson $state.Catalog $state.Image
+            Invoke-LaisTransferCheckpoint 'catalog'
+        }
+        Invoke-LaisTransferCheckpoint 'complete'
+        $verify=$Opt.Clone();$verify.Recover=$true
+        $check=Get-LaisLifecycleState $Root $verify
+        if (!$check.Committed -or $check.Journal.digest -cne $j.digest) { throw 'Pending: Abschluss unbestaetigt.' }
+        Close-LaisIntent $intent
+        Write-Host 'Katalog und Epoch-Metadaten verifiziert. Vorgang abgeschlossen.'
+    } finally { $lock.Dispose() }
+}
+
 function Invoke-LaisModelCommand($Opt,[string]$Root) {
+    if ($Opt.Lifecycle) { Invoke-LaisLifecycle $Opt $Root; return }
     if (!$Opt.SubCommand -or $Opt.SubCommand -eq 'list' -or $Opt.Plan) { Invoke-LaisModelCommandCore $Opt $Root; return }
     $lock=Get-LaisStorageLock $Root
     try { Invoke-LaisModelCommandCore $Opt $Root } finally { $lock.Dispose() }
@@ -477,14 +636,15 @@ function Invoke-LaisModelCommandCore($Opt, [string]$Root) {
             $roots=Get-LaisStorageRoots $Root (Load-LaisStorageConfig $Root)
             $base=$roots[$tier]
             $m=$catalog.Models[$Opt.RegisterId]
+            $m.JournalRoot=$Root
             [void](Get-LaisBundleLayout $m)
-            if (!$base -or (Get-LaisBundleState $m $base $false).State -ne 'Unadopted') { throw 'Quell-Bundle fehlt/ist defekt.' }
+            if (!$base -or (Get-LaisBundleState $m $base $false -Tier $tier).State -ne 'Unadopted') { throw 'Quell-Bundle fehlt/ist defekt.' }
             foreach($other in $catalog.Models.Values) {
                 if ($other.Id -ne $m.Id -and @($other.Files | Where-Object { $_ -in $m.Files }).Count) { throw 'Datei bereits einem anderen Bundle zugeordnet.' }
             }
             Write-Host ('Adoption aus Tier '+$tier+': '+$base+' / '+($m.Files -join ', '))
             if (!(Confirm-Lais 'Dateien vollstaendig hashen und Katalog speichern (keine Kopie/Loeschung)?')) { return }
-            $m.Manifest=New-LaisAdoptionManifest $m $base
+            $m.Manifest=New-LaisAdoptionManifest $m $base $tier
             Save-LaisCatalog $catalog $Root
             Write-Host ('Adoptiert: '+$m.Id+'. Andere Tiers nicht verifiziert.')
         }
@@ -499,9 +659,9 @@ function Invoke-LaisModelCommandCore($Opt, [string]$Root) {
             Write-Host ('Adoption: '+$id+' / Tier '+$Opt.PolicyTier+' / '+($entry.Files -join ', '))
             if ($Opt.Plan) { Write-Host 'Vorschau: keine Hashes oder Aenderungen.'; return }
             $base=(Get-LaisStorageRoots $Root (Load-LaisStorageConfig $Root))[[int]$Opt.PolicyTier]
-            if (!$base -or (Get-LaisBundleState $entry $base $false).State -ne 'Unadopted') { throw 'Quell-Bundle fehlt/ist defekt.' }
+            if (!$base -or (Get-LaisBundleState $entry $base $false -Tier $Opt.PolicyTier).State -ne 'Unadopted') { throw 'Quell-Bundle fehlt/ist defekt.' }
             if (!(Confirm-Lais 'Kanonische Dateien vollstaendig hashen und Katalog speichern?')) { return }
-            $entry.Manifest=New-LaisAdoptionManifest $entry $base
+            $entry.Manifest=New-LaisAdoptionManifest $entry $base $Opt.PolicyTier
             Save-LaisCatalog $catalog $Root
             Write-Host ('Adoptiert: '+$id)
         }
@@ -510,7 +670,7 @@ function Invoke-LaisModelCommandCore($Opt, [string]$Root) {
             $id=Find-LaisCatalogIdByAlias $catalog $Opt.PolicyTarget
             if (!$id -or !$catalog.Models[$id].Manifest -or $Opt.PolicyTier -notin @('1','2')) { throw 'model verify ID --tier 1|2 erfordert adoptiertes Modell.' }
             $base=(Get-LaisStorageRoots $Root (Load-LaisStorageConfig $Root))[[int]$Opt.PolicyTier]
-            $state=Get-LaisBundleState $catalog.Models[$id] $base $true
+            $state=Get-LaisBundleState $catalog.Models[$id] $base $true -Tier $Opt.PolicyTier
             if ($state.State -ne 'Verified') { throw ('Verifikation fehlgeschlagen: '+$state.State+' / '+(($state.Missing+$state.Invalid) -join ', ')) }
             Write-Host ('SHA-256 OK: '+$id+' / Tier '+$Opt.PolicyTier+' / '+$state.Files.Count+' Dateien. Kein dauerhafter Backup-Nachweis.')
         }
@@ -527,9 +687,17 @@ function Get-LaisPlainItem([string]$Path,[bool]$ExplicitUNC=$false) {
     $full=[IO.Path]::GetFullPath($Path)
     $root=[IO.Path]::GetPathRoot($full)
     $current=$root
-    $pieces=@($full.Substring($root.Length) -split '[\/]' | Where-Object { $_ })
+    if ($full.Length -gt $root.Length) { $full=$full.TrimEnd([char[]]'\/') }
+    $pieces=@($full.Substring($root.Length) -split '[\\/]' | Where-Object { $_ })
     foreach ($part in @('')+$pieces) {
-        if ($part) { $current=Join-Path $current $part }
+        if ($part) { $current=[IO.Path]::Combine($current,$part) }
+        if ($current -ine $full) {
+            try { $attr=[IO.File]::GetAttributes($current) }
+            catch [IO.DirectoryNotFoundException] {return $null}
+            catch [IO.FileNotFoundException] {return $null}
+            if (($attr -band [IO.FileAttributes]::ReparsePoint) -or !($attr -band [IO.FileAttributes]::Directory)) {throw 'Unsicherer Pfadbestandteil.'}
+            continue
+        }
         try { $item=Get-Item -LiteralPath $current -Force -ErrorAction Stop }
         catch [System.Management.Automation.ItemNotFoundException] { return $null }
         catch [System.Management.Automation.DriveNotFoundException] { return $null }
@@ -565,12 +733,13 @@ function Assert-LaisLocalVolume([string]$Path) {
     }
 }
 
-function Get-LaisStorageLock([string]$Root) {
+function Get-LaisStorageLock([string]$Root,[bool]$Lifecycle=$false) {
     Assert-LaisLocalVolume $Root
     Assert-LaisPlainPath $Root
     $path=Join-Path $Root '.lais-storage.lock'
     $null=Get-LaisPlainItem $path
-    return [IO.File]::Open($path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $lock=[IO.File]::Open($path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    try { if (!$Lifecycle) { Assert-LaisLifecycleClear $Root }; return $lock } catch { $lock.Dispose();throw }
 }
 
 function Write-LaisAtomicJson([string]$Path,$Data) {
@@ -638,15 +807,21 @@ function Get-LaisBundleLayout($Entry) {
 }
 
 function Convert-LaisManifest($Entry,$Manifest) {
+    if ($Entry.Files -isnot [array] -or !$Entry.Files.Count -or $Entry.Backend -isnot [string] -or
+        $Entry.Backend -cnotin @('llama','whisper')) { throw 'Manifest-Bundle ungueltig.' }
+    $extension=if ($Entry.Backend -ceq 'whisper'){'.bin'}else{'.gguf'}
+    foreach($name in $Entry.Files) {
+        if ($name -isnot [string] -or !(Test-LaisCatalogPath $name) -or !$name.EndsWith($extension,[StringComparison]::OrdinalIgnoreCase)) {throw 'Manifest-Dateityp ungueltig.'}
+    }
     $layout=Get-LaisBundleLayout $Entry
     if ($Manifest -isnot [array] -or $Manifest.Count -ne $Entry.Files.Count) { throw 'Manifest muss alle Bundle-Dateien enthalten.' }
     $seen=@{}; $records=@()
     foreach ($r in $Manifest) {
         if ($r -isnot [hashtable]) { Assert-LaisCatalogFields $r @('Name','Role','Bytes','Sha256') 'Manifest' }
-        elseif ($r.Count -ne 4 -or @('Name','Role','Bytes','Sha256' | Where-Object { !$r.ContainsKey($_) }).Count) { throw 'Manifest-Felder ungueltig.' }
-        if ($r.Name -isnot [string] -or $r.Name -notin $Entry.Files -or $seen.ContainsKey($r.Name)) { throw 'Manifest-Dateiname ungueltig.' }
+        elseif ($r.Count -ne 4 -or @('Name','Role','Bytes','Sha256' | Where-Object { $_ -cnotin $r.Keys }).Count) { throw 'Manifest-Felder ungueltig.' }
+        if ($r.Name -isnot [string] -or [array]::IndexOf($Entry.Files,$r.Name) -lt 0 -or $seen.ContainsKey($r.Name)) { throw 'Manifest-Dateiname ungueltig.' }
         $role=if($r.Name -ieq $layout.Draft){'draft'}elseif($r.Name -ieq $layout.Projector){'projector'}elseif($Entry.Backend -eq 'whisper'){'asset'}else{'main'}
-        if ($r.Role -cne $role -or !(Test-LaisNonnegativeInteger $r.Bytes) -or $r.Bytes -eq 0 -or $r.Sha256 -isnot [string] -or $r.Sha256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'Manifest-Rolle/Laenge/Hash ungueltig.' }
+        if ($r.Role -isnot [string] -or ![string]::Equals($r.Role,$role,[StringComparison]::Ordinal) -or !(Test-LaisNonnegativeInteger $r.Bytes) -or $r.Bytes -eq 0 -or $r.Sha256 -isnot [string] -or $r.Sha256 -cnotmatch '\A[0-9a-fA-F]{64}\z') { throw 'Manifest-Rolle/Laenge/Hash ungueltig.' }
         $seen[$r.Name]=$true
         $records+=@{Name=$r.Name;Role=$role;Bytes=[long]$r.Bytes;Sha256=$r.Sha256.ToUpperInvariant()}
     }
@@ -844,12 +1019,36 @@ function Copy-LaisModelStream([IO.Stream]$Source,[IO.FileStream]$Destination,[lo
     } finally {Close-LaisByteProgress $state}
 }
 
-function Get-LaisBundleState($Entry,[string]$Base,[bool]$Hash,[string[]]$Names=@()) {
+# Presence alone blocks reads, even if a record is malformed. Only recovery
+# validates the pair and may consume it. Never read a ticket to choose its slot.
+function Get-LaisBundleBlocker($Entry,[string]$Base,[int]$Tier,[switch]$AllTiers) {
+    $journal=Get-LaisTxnPath $Entry $Base
+    if ($Tier -notin 0,1,2,3) { throw 'Ungueltiges Tier.' }
+    $authority=if($Entry.JournalRoot){$Entry.JournalRoot}else{$Base}
+    if ($Entry.JournalRoot -and !(Get-LaisPlainItem $authority).PSIsContainer) { throw 'Lokaler Auftragsordner fehlt.' }
+    # Compatibility for callers without a tier. Resolve only configured local
+    # roots. An unidentifiable copy must not bypass a pending slot.
+    if (!$Tier -and !$AllTiers -and $Entry.JournalRoot) {
+        $roots=Get-LaisStorageRoots $authority (Load-LaisStorageConfig $authority)
+        foreach($t in 1,2) {
+            if ($roots[$t] -and [IO.Path]::GetFullPath($roots[$t]).TrimEnd('\') -ieq [IO.Path]::GetFullPath($Base).TrimEnd('\')) { $Tier=$t }
+        }
+    }
+    $slots=if($Tier){$Tier}else{1,2,3}
+    foreach($slot in $slots) {
+        $active=Join-Path $authority ('.lais-active-'+$Entry.Id+'-'+$slot+'.json')
+        if (Get-LaisPlainItem $active) { return 'Active' }
+    }
+    if (Get-LaisTransferItem $journal) { return 'Journal' }
+}
+
+function Get-LaisBundleState($Entry,[string]$Base,[bool]$Hash,[string[]]$Names=@(),[int]$Tier=0) {
     if (!$Base) { return @{State='Offline';Files=@();Missing=@($Entry.Files);Invalid=@();Bytes=0} }
     $baseItem=Get-LaisPlainItem $Base
     if (!$baseItem) { return @{State='Offline';Files=@();Missing=@($Entry.Files);Invalid=@();Bytes=0} }
     if (!$baseItem.PSIsContainer) { throw 'Tier-Pfad ist kein Verzeichnis.' }
-    if (Get-LaisPlainItem (Get-LaisTxnPath $Entry $Base)) { return @{State='Pending';Files=@();Missing=@($Entry.Files);Invalid=@();Bytes=0} }
+    if (Get-LaisBundleBlocker $Entry $Base $Tier) { return @{State='Pending';Files=@();Missing=@($Entry.Files);Invalid=@();Bytes=0} }
+    if ($null -ne $Entry.Manifest) { $null=Convert-LaisManifest $Entry $Entry.Manifest }
     if (!$Names.Count) { $Names=@($Entry.Files) }
     $files=@(); $missing=@(); $invalid=@(); $bytes=[decimal]0
     foreach($name in $Names) {
@@ -868,11 +1067,11 @@ function Get-LaisBundleState($Entry,[string]$Base,[bool]$Hash,[string[]]$Names=@
     return @{State=$state;Files=$files;Missing=$missing;Invalid=$invalid;Bytes=$bytes}
 }
 
-function New-LaisAdoptionManifest($Entry,[string]$Base) {
+function New-LaisAdoptionManifest($Entry,[string]$Base,[int]$Tier=0) {
     $layout=Get-LaisBundleLayout $Entry
     if (!$Base) { throw 'Quell-Tier nicht verfuegbar.' }
     Assert-LaisPlainPath $Base
-    if (Get-LaisPlainItem (Get-LaisTxnPath $Entry $Base)) { throw 'Offene Transaktion.' }
+    if (Get-LaisBundleBlocker $Entry $Base $Tier) { throw 'Offene Transaktion.' }
     $records=@(foreach($name in $Entry.Files) {
         $p=Join-Path $Base $name
         Assert-LaisPlainPath $p
@@ -915,10 +1114,10 @@ function Select-LaisManagedSource($Entry,$Opt,$Roots) {
     $reason=@()
     foreach($tier in @($tiers)) {
         if ($tier -eq 3) { $reason+='Tier 3 nur Sync'; continue }
-        $state=Get-LaisBundleState $Entry $Roots[[int]$tier] (!$Opt.Plan -and $Opt.Command -eq 'start') $needed
+        $state=Get-LaisBundleState $Entry $Roots[[int]$tier] (!$Opt.Plan -and $Opt.Command -eq 'start') $needed $tier
         $reason+=('Tier '+$tier+': '+$state.State)
         if ($state.State -in @('Verified','SizeOnly')) {
-            return @{Model=$model;Base=$Roots[[int]$tier];Local=$true;Tier=[int]$tier;CatalogId=$Entry.Id;
+            return @{Model=$model;Base=$Roots[[int]$tier];Local=$true;Tier=[int]$tier;CatalogId=$Entry.Id;Epoch=$Entry.Epoch;
                 Reason=(($reason -join '; ')+$(if($tier -eq 2){'; Warm direkt'}else{''}));Files=$state.Files;Missing=@();Invalid=@();CacheState='not-used';Verification=$state.State}
         }
     }
@@ -950,6 +1149,7 @@ function Get-LaisUsage([string]$Root,[DateTime]$Now,[int]$WindowDays) {
             if ($item.PSIsContainer) { continue }
             $r=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($file))
             if ($r.schema -ne 1 -or !(Test-LaisCatalogId $r.id) -or $r.tier -notin @(1,2)) { continue }
+            if ([string]$r.epoch -cne (Get-LaisEpoch $Root $r.id)) { continue }
             $time=([DateTimeOffset]$r.ready_utc).UtcDateTime
             if ($time -gt $Now) { continue }
             if (!$result.ContainsKey($r.id)) { $result[$r.id]=@{Count=0;Last=[DateTime]::MinValue} }
@@ -983,7 +1183,7 @@ function Write-LaisManagedUsage([string]$Dir,$Source,$Meta,[bool]$Ready) {
     if (!$Ready -or !$Source.CatalogId -or $Source.Tier -notin @(1,2)) { return $false }
     $path=Join-Path $Dir 'managed-ready.json'
     if (![IO.File]::Exists($path)) {
-        Write-LaisAtomicJson $path @{schema=1;id=$Source.CatalogId;tier=$Source.Tier;ready_utc=[DateTime]::UtcNow.ToString('o')}
+        Write-LaisAtomicJson $path @{schema=1;id=$Source.CatalogId;epoch=[string]$Source.Epoch;tier=$Source.Tier;ready_utc=[DateTime]::UtcNow.ToString('o')}
     }
     return $true
 }
@@ -1060,8 +1260,8 @@ function Show-LaisStoragePlan($Catalog,$Cfg,$Roots,[bool]$Maintain,[string]$Root
     Write-Host ('Hot: '+$Roots[1]+' / Warm: '+$(if($Roots[2]){$Roots[2]}else{'OFFLINE / nicht konfiguriert'})+' / Cold: NICHT ABGEFRAGT')
     foreach($id in @($Catalog.Models.Keys | Sort-Object)) {
         $entry=$Catalog.Models[$id]
-        $hot=Get-LaisBundleState $entry $Roots[1] $false
-        $warm=Get-LaisBundleState $entry $Roots[2] $false
+        $hot=Get-LaisBundleState $entry $Roots[1] $false -Tier 1
+        $warm=Get-LaisBundleState $entry $Roots[2] $false -Tier 2
         if ($hot.State -eq 'Pending') { foreach($r in $entry.Manifest){$used+=[decimal]$r.Bytes} } else { $used+=$hot.Bytes }
         $u=if($usage.ContainsKey($id)){$usage[$id]}else{@{Count=0;Last=[DateTime]::MinValue}}
         $hotIdle=Test-LaisIdleResidence $entry $Roots[1] 1 $Cfg $usage $now
@@ -1103,6 +1303,7 @@ function Get-LaisTxnPath($Entry,[string]$Base) {
 }
 function Get-LaisBundleFingerprint($Entry) {
     if (!$Entry.Manifest -or @($Entry.Manifest).Count -ne @($Entry.Files).Count) { throw 'Vollstaendige Adoption erforderlich.' }
+    $null=Convert-LaisManifest $Entry $Entry.Manifest
     $lines=@(foreach($r in @($Entry.Manifest | Sort-Object Name)) {
         if (!(Test-LaisCatalogPath $r.Name) -or $r.Name -notin $Entry.Files -or $r.Sha256 -cnotmatch '^[A-F0-9]{64}$' -or $r.Bytes -le 0) { throw 'Manifest ungueltig.' }
         $r.Name+'|'+$r.Role+'|'+$r.Bytes+'|'+$r.Sha256
@@ -1205,9 +1406,11 @@ function Assert-LaisSidecar([string]$Base,$Record) {
     $text=(Read-LaisSmallMetadata (Join-Path $Base ($Record.Name+'.sha256'))).Trim()
     if ($text -cne (Get-LaisSidecarText $Record)) { throw ('Cold-Sidecar stimmt nicht: '+$Record.Name) }
 }
-function Open-LaisBundle($Entry,[string]$Base,[bool]$Cold) {
+function Open-LaisBundle($Entry,[string]$Base,[bool]$Cold,[int]$Tier=0) {
     Assert-LaisTransferDirectory $Base
-    if (Get-LaisTransferItem (Get-LaisTxnPath $Entry $Base)) { throw 'Quell-/Backup-Bundle hat offene Transaktion.' }
+    $blocker=Get-LaisBundleBlocker $Entry $Base $Tier
+    if ($blocker -eq 'Active') { throw 'Quell-/Backup-Bundle hat offenen Auftrag.' }
+    if ($blocker) { throw 'Quell-/Backup-Bundle hat offene Transaktion.' }
     $streams=@{}
     try {
         foreach($r in $Entry.Manifest) {
@@ -1224,7 +1427,7 @@ function Get-LaisResidence($Entry,[string]$Base) {
         $p=Get-LaisResidencePath $Entry $Base
         if (!(Get-LaisPlainItem $p)) { return [DateTime]::MaxValue }
         $r=ConvertFrom-Json (Read-LaisSmallMetadata $p)
-        if ($r.schema -ne 1 -or $r.fingerprint -cne (Get-LaisBundleFingerprint $Entry)) { return [DateTime]::MaxValue }
+        if ([string]$r.epoch -cne [string]$Entry.Epoch -or $r.schema -ne 1 -or $r.fingerprint -cne (Get-LaisBundleFingerprint $Entry)) { return [DateTime]::MaxValue }
         $t=([DateTimeOffset]$r.utc).UtcDateTime
         if ($t -gt [DateTime]::UtcNow) { return [DateTime]::MaxValue }
         # A newer modification/creation invalidates the older observation.
@@ -1236,27 +1439,142 @@ function Get-LaisResidence($Entry,[string]$Base) {
     } catch { return [DateTime]::MaxValue }
 }
 function Write-LaisResidence($Entry,[string]$Base) {
-    Write-LaisAtomicJson (Get-LaisResidencePath $Entry $Base) @{schema=1;fingerprint=(Get-LaisBundleFingerprint $Entry);utc=[DateTime]::UtcNow.ToString('o')}
+    Write-LaisAtomicJson (Get-LaisResidencePath $Entry $Base) @{schema=1;epoch=[string]$Entry.Epoch;fingerprint=(Get-LaisBundleFingerprint $Entry);utc=[DateTime]::UtcNow.ToString('o')}
 }
 function Invoke-LaisTransferCheckpoint([string]$Phase) { } # deterministic fixture injection only
+# Local evidence lives with the trusted catalogue, never on a remote tier.
+# Only a canonical GUID selects a file, never a path from the journal.
+function Read-LaisIntentText($Path) {
+    $item=Get-LaisTransferItem $Path
+    if (!$item -or $item.PSIsContainer -or $item.LinkType -or $item.Length -gt 16384){throw 'Metadaten fehlen/ungueltig.'}
+    # Intent writers use strict UTF-8 without a BOM. Never discard a byte prefix.
+    $stream=[IO.File]::OpenRead($Path)
+    try {
+        if ($stream.Length -gt 16384){throw 'Journal zu gross.'}
+        $bytes=New-Object byte[] $stream.Length
+        $pos=0
+        while ($pos -lt $bytes.Length) {
+            $read=$stream.Read($bytes,$pos,$bytes.Length-$pos)
+            if (!$read){throw 'Journal unvollstaendig.'}
+            $pos+=$read
+        }
+        return [Text.UTF8Encoding]::new($false,$true).GetString($bytes)
+    } finally { $stream.Dispose() }
+}
+function Get-LaisIntentProof($Root,$Token,$Raw,[bool]$Create,$Slot='catalog') {
+    if ($Token -isnot [string] -or $Token -cnotmatch '\A[a-f0-9]{32}\z') { throw 'Journal-Token ungueltig.' }
+    Assert-LaisLocalVolume $Root
+    $path=Join-Path $Root ('.lais-intent-'+$Token+'.json')
+    # The slot is derived from the validated CLI operation and canonical ID.
+    # The digest binds bytes. Only a live slot grants authority.
+    $live=Join-Path $Root ('.lais-active-'+$Slot+'.json')
+    $closed=Join-Path $Root ('.lais-retired-'+$Token+'.json')
+    $digest=Get-LaisDigest $Raw
+    $expected=ConvertTo-Json -InputObject ([ordered]@{schema=1;token=$Token;sha256=$digest})
+    $record=[ordered]@{schema=1;slot=$Slot;token=$Token;sha256=$digest}
+    $ticket=ConvertTo-Json -InputObject $record -Depth 10
+    if ($Create) {
+        if ((Get-LaisPlainItem $live) -or (Get-LaisPlainItem $closed)){throw 'Pending: Lokaler Auftrag bereits vorhanden.'}
+        Write-LaisNewJson $path (ConvertFrom-Json $expected)
+        Write-LaisNewJson $live $record
+    }
+    if (![string]::Equals((Read-LaisIntentText $path),$expected,[StringComparison]::Ordinal)) { throw 'Lokaler Auftragsbeleg stimmt nicht.' }
+    $proof=@{Path=$path;Text=$expected;Active=$live;Retired=$closed;Ticket=$ticket;Closing=[bool](Get-LaisPlainItem $closed)}
+    Assert-LaisTicket $proof
+    return $proof
+}
+function Publish-LaisIntent($Txn,$Journal) {
+    # Before the first mutation, release a failed reservation only if publication
+    # definitely failed and all local evidence still matches. Leave uncertain state locked.
+    $proof=$Txn.Proof
+    try {
+        Invoke-LaisTransferCheckpoint 'reserved'
+        Assert-LaisTicket $proof
+        if (![string]::Equals((Read-LaisIntentText $proof.Path),$proof.Text,[StringComparison]::Ordinal)){throw 'Lokaler Auftragsbeleg stimmt nicht.'}
+        Write-LaisNewJson $Txn.Path $Journal
+    } catch {
+        if (!(Get-LaisTransferItem $Txn.Path)) {
+            Assert-LaisTicket $proof
+            if ([string]::Equals((Read-LaisIntentText $proof.Path),$proof.Text,[StringComparison]::Ordinal)) {
+                [IO.File]::Delete($proof.Active)
+                [IO.File]::Delete($proof.Path)
+            }
+        }
+        throw
+    }
+}
+function Assert-LaisTicket($Proof) {
+    $required=$Proof.Active
+    $excluded=$Proof.Retired
+    if ($Proof.Closing){$required=$Proof.Retired;$excluded=$Proof.Active}
+    if (!(Get-LaisPlainItem $required)){throw 'Pending: Lokale Freigabe fehlt oder ist verbraucht. Keine erneute Ausfuehrung.'}
+    if ((Get-LaisPlainItem $excluded) -or ![string]::Equals((Read-LaisIntentText $required),$Proof.Ticket,[StringComparison]::Ordinal)){
+        throw 'Pending: Status des lokalen Auftrags unklar.'
+    }
+}
+function Assert-LaisIntent($Txn,[bool]$Cleanup=$false) {
+    if ($Txn.Proof.Closing -and !$Cleanup){throw 'Auftrag bereits verbraucht.'}
+    if (!$Txn.Text -or !$Txn.Proof.Text -or ![string]::Equals((Read-LaisIntentText $Txn.Path),$Txn.Text,[StringComparison]::Ordinal) -or
+        ![string]::Equals((Read-LaisIntentText $Txn.Proof.Path),$Txn.Proof.Text,[StringComparison]::Ordinal)) { throw 'Pending: Journal oder lokaler Auftrag geaendert.' }
+    Assert-LaisTicket $Txn.Proof
+}
+function Close-LaisIntent($Txn) {
+    $proof=$Txn.Proof
+    if (!$proof.Closing) {
+        Invoke-LaisTransferCheckpoint 'before-retire'
+        Assert-LaisIntent $Txn
+        # Same-directory no-overwrite rename. A leftover digest alone can never reopen the slot.
+        [IO.File]::Move($proof.Active,$proof.Retired)
+        $proof.Closing=$true
+        Invoke-LaisTransferCheckpoint 'retired'
+    }
+    Assert-LaisIntent $Txn $true
+    [IO.File]::Delete($Txn.Path)
+    Invoke-LaisTransferCheckpoint 'journal-removed'
+    Assert-LaisTicket $proof
+    if (![string]::Equals((Read-LaisIntentText $proof.Path),$proof.Text,[StringComparison]::Ordinal)) { throw 'Auftragsbeleg nach Abschluss veraendert.' }
+    [IO.File]::Delete($proof.Retired)
+    Invoke-LaisTransferCheckpoint 'retirement-removed'
+    if (![string]::Equals((Read-LaisIntentText $proof.Path),$proof.Text,[StringComparison]::Ordinal)) { throw 'Auftragsbeleg nach Abschluss veraendert.' }
+    [IO.File]::Delete($proof.Path)
+    Invoke-LaisTransferCheckpoint 'proof-removed'
+}
+
 function Open-LaisTransaction($Entry,[string]$Base,[string]$Action,[bool]$Recover) {
     Assert-LaisTransferDirectory $Base
     $p=Get-LaisTxnPath $Entry $Base
     $fingerprint=Get-LaisBundleFingerprint $Entry
+    $authority=if($Entry.JournalRoot){$Entry.JournalRoot}else{$Base}
+    if ($Action -cnotin @('copy-1-2','copy-2-1','copy-2-3','copy-3-2','reclaim-1','reclaim-2')){throw 'Transaktionsart ungueltig.'}
+    $slot=$Entry.Id+'-'+$Action.Substring($Action.Length-1)
+    $binding=Get-LaisDigest ($Entry.Id+'|'+$Action+'|'+$fingerprint+'|'+[string]$Entry.Epoch)
     if (Get-LaisTransferItem $p) {
         if (!$Recover) { throw 'Offene Transaktion. Gleichen Befehl explizit mit --recover ausfuehren.' }
-        $raw=Read-LaisSmallMetadata $p
+        $raw=Read-LaisIntentText $p
         Assert-LaisUniqueJsonMembers $raw
         $j=ConvertFrom-Json $raw
-        Assert-LaisCatalogFields $j @('schema','id','action','fingerprint','token') 'Transaktion'
-        if ($j.schema -ne 1 -or $j.id -cne $Entry.Id -or $j.action -cne $Action -or $j.fingerprint -cne $fingerprint -or $j.token -cnotmatch '^[a-f0-9]{32}$') { throw 'Transaktionsjournal stimmt nicht; manuelle Untersuchung erforderlich.' }
+        Assert-LaisCatalogFields $j @('schema','id','action','fingerprint','token','binding') 'Transaktion'
+        if ($j.schema -isnot [int] -or $j.schema -ne 2 -or $j.id -isnot [string] -or $j.id -cne $Entry.Id -or
+            $j.action -isnot [string] -or $j.action -cne $Action -or $j.fingerprint -isnot [string] -or
+            $j.fingerprint -cne $fingerprint -or $j.binding -isnot [string] -or $j.binding -cne $binding) {
+            throw 'Transaktionsjournal stimmt nicht. Alte offene Vorgaenge vor dem Wechsel mit dem bisherigen Starter abschliessen.'
+        }
+        $proof=Get-LaisIntentProof $authority $j.token $raw $false $slot
     } else {
         if ($Recover) { throw 'Keine offene Transaktion.' }
-        $j=@{schema=1;id=$Entry.Id;action=$Action;fingerprint=$fingerprint;token=[guid]::NewGuid().ToString('N')}
-        Write-LaisNewJson $p $j
+        $j=[ordered]@{schema=2;id=$Entry.Id;action=$Action;fingerprint=$fingerprint;token=[guid]::NewGuid().ToString('N');binding=$binding}
+        $raw=ConvertTo-Json -InputObject $j -Depth 10
+        $proof=Get-LaisIntentProof $authority $j.token $raw $true $slot
     }
+    $tx=@{Path=$p;Text=$raw;Proof=$proof}
+    if (!$Recover){Publish-LaisIntent $tx $j}
     Invoke-LaisTransferCheckpoint 'journal'
+    Assert-LaisIntent $tx $proof.Closing
     $stage=Join-Path $Base ('.lais-stage-'+$j.token)
+    if ($proof.Closing) {
+        if (Get-LaisTransferItem $stage){throw 'Pending: Staging nach Abschluss unerwartet.'}
+        return $tx
+    }
     $i=Get-LaisTransferItem $stage
     if (!$i) { [void][IO.Directory]::CreateDirectory($stage) }
     Assert-LaisTransferDirectory $stage
@@ -1264,23 +1582,27 @@ function Open-LaisTransaction($Entry,[string]$Base,[string]$Action,[bool]$Recove
     foreach($f in @(Get-ChildItem -LiteralPath $stage -Force)) {
         if ($f.Name -cnotin $allowed -or $f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unbekannter Staging-Inhalt, nichts entfernen.' }
     }
-    return @{Path=$p;Stage=$stage}
+    $tx.Stage=$stage
+    return $tx
 }
 function Close-LaisTransaction($Txn) {
     Invoke-LaisTransferCheckpoint 'commit'
+    Assert-LaisIntent $Txn
     Assert-LaisTransferDirectory $Txn.Stage
     if (@(Get-ChildItem -LiteralPath $Txn.Stage -Force).Count) { throw 'Staging nicht leer.' }
+    Assert-LaisIntent $Txn
     [IO.Directory]::Delete($Txn.Stage,$false)
-    $null=Get-LaisTransferItem $Txn.Path
-    [IO.File]::Delete($Txn.Path)
+    Invoke-LaisTransferCheckpoint 'stage-removed'
+    Close-LaisIntent $Txn
 }
 function Invoke-LaisBundleTransfer($Entry,[string]$Source,[string]$Target,[int]$From,[int]$To,$Cfg,[decimal]$HotUsed,[bool]$Recover) {
-    if (!$Source -or !$Target -or $Source -ieq $Target -or "$From-$To" -notin @('3-2','2-3','2-1')) { throw 'Transferpfad ungueltig/Tier offline.' }
+    if (!$Source -or !$Target -or $Source -ieq $Target -or "$From-$To" -notin @('3-2','2-3','2-1','1-2')) { throw 'Transferpfad ungueltig/Tier offline.' }
     $null=Get-LaisBundleFingerprint $Entry
     Assert-LaisStorageIdle
+    if ($From -eq 1 -and (!$Cfg.WarmMarker -or (Read-LaisSmallMetadata (Join-Path $Target '.lais-tier2-marker')).Trim() -cne $Cfg.WarmMarker)) { throw 'Warm-Marker stimmt nicht.' }
     Assert-LaisTransferDirectory $Target
     Write-Host ("Quell-Bundle pruefen: "+$Entry.Id+" / Tier "+$From)
-    $src=Open-LaisBundle $Entry $Source ($From -eq 3)
+    $src=Open-LaisBundle $Entry $Source ($From -eq 3) $From
     $dest=@{}
     try {
         Write-Host ("Zielkopien pruefen: "+$Entry.Id+" / Tier "+$To)
@@ -1297,53 +1619,77 @@ function Invoke-LaisBundleTransfer($Entry,[string]$Source,[string]$Target,[int]$
         if ($To -eq 1 -and !(Get-LaisPromotionBudget ([Math]::Max([decimal]0,$free-$headroom)) $HotUsed $required $Cfg).Fits) { throw 'Hot-Reserve/Budget reicht nicht.' }
         Write-Host "Staging und Pruefung fehlender Dateien ..."
         $tx=Open-LaisTransaction $Entry $Target ('copy-'+$From+'-'+$To) $Recover
+        if ($tx.Proof.Closing) {
+            if ($dest.Count -ne $Entry.Manifest.Count){throw 'Kopie nach Abschluss unvollstaendig.'}
+            if ($To -eq 3) {
+                foreach($r in $Entry.Manifest){Assert-LaisSidecar $Target $r}
+            } elseif ((Get-LaisResidence $Entry $Target) -eq [DateTime]::MaxValue){throw 'Residenz nach Abschluss unklar.'}
+            Close-LaisIntent $tx
+            Write-Host 'Kopierabschluss verifiziert und bereinigt.'
+            return
+        }
         foreach($r in $Entry.Manifest) {
+            Assert-LaisIntent $tx
             $part=Join-Path $tx.Stage ($r.Name+'.part')
             $p=Join-Path $Target $r.Name
             if ($dest.ContainsKey($r.Name)) {
-                if (Get-LaisTransferItem $part) { $tmp=Get-LaisCheckedStream $part $r; $tmp.Dispose();[IO.File]::Delete($part) }
+                if (Get-LaisTransferItem $part) { $tmp=Get-LaisCheckedStream $part $r; $tmp.Dispose();Assert-LaisIntent $tx;[IO.File]::Delete($part) }
                 continue
             }
             if (Get-LaisTransferItem $part) {
                 if (!$Recover) { throw 'Unerwartete Staging-Datei.' }
                 # Only this transaction's exact part may be discarded, never a published copy.
+                Assert-LaisIntent $tx
                 [IO.File]::Delete($part)
             }
+            Assert-LaisIntent $tx
             $s=[IO.File]::Open($part,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
             try { $src[$r.Name].Position=0;Copy-LaisModelStream $src[$r.Name] $s $r.Bytes $part } finally { $s.Dispose() }
             $s=Get-LaisCheckedStream $part $r;$s.Dispose()
+            if ($From -eq 1) { Invoke-LaisTransferCheckpoint 'part' }
         }
         Invoke-LaisTransferCheckpoint 'staged'
+        Assert-LaisIntent $tx
         Write-Host "Bundle publizieren und Ziel abschliessend pruefen ..."
         foreach($r in $Entry.Manifest) {
+            Assert-LaisIntent $tx
             if (!$dest.ContainsKey($r.Name)) {
                 $part=Join-Path $tx.Stage ($r.Name+'.part')
                 $p=Join-Path $Target $r.Name
                 $null=Get-LaisTransferItem $p
+                Assert-LaisIntent $tx
                 [IO.File]::Move($part,$p) # never overwrite
                 $dest[$r.Name]=Get-LaisCheckedStream $p $r
                 Invoke-LaisTransferCheckpoint 'published'
             }
             if ($To -eq 3) {
+                Assert-LaisIntent $tx
                 $side=Join-Path $Target ($r.Name+'.sha256')
                 $sp=Join-Path $tx.Stage ($r.Name+'.sha256.part')
                 if (!(Get-LaisTransferItem $side)) {
                     if (Get-LaisTransferItem $sp) {
                         if (!$Recover) { throw 'Unerwarteter Sidecar-Staging-Inhalt.' }
+                        Assert-LaisIntent $tx
                         [IO.File]::Delete($sp)
                     }
+                    Assert-LaisIntent $tx
                     Write-LaisNewBytes $sp ($Utf8.GetBytes((Get-LaisSidecarText $r)+"`n"))
                     Invoke-LaisTransferCheckpoint 'sidecar-staged'
+                    Assert-LaisIntent $tx
                     [IO.File]::Move($sp,$side)
                     Invoke-LaisTransferCheckpoint 'sidecar-published'
                 }
+                Assert-LaisIntent $tx
                 Assert-LaisSidecar $Target $r
                 if (Get-LaisTransferItem $sp) {
                     if ((Read-LaisSmallMetadata $sp).Trim() -cne (Get-LaisSidecarText $r)) { throw 'Sidecar-Staging-Konflikt.' }
+                    Assert-LaisIntent $tx
                     [IO.File]::Delete($sp)
                 }
             }
         }
+        if ($From -eq 1) { Invoke-LaisTransferCheckpoint 'verified' }
+        Assert-LaisIntent $tx
         if ($To -ne 3) { Write-LaisResidence $Entry $Target }
         Close-LaisTransaction $tx
         Write-Host ('Bundle SHA-256 OK: '+$Entry.Id+' / Tier '+$From+' -> '+$To)
@@ -1352,7 +1698,7 @@ function Invoke-LaisBundleTransfer($Entry,[string]$Source,[string]$Target,[int]$
 function Get-LaisHotUsed($Catalog,$Roots) {
     $used=[decimal]0
     foreach($e in $Catalog.Models.Values) {
-        $state=Get-LaisBundleState $e $Roots[1] $false
+        $state=Get-LaisBundleState $e $Roots[1] $false -Tier 1
         if ($state.State -eq 'Pending') { foreach($r in $e.Manifest){$used+=[decimal]$r.Bytes} }
         else { $used+=$state.Bytes }
     }
@@ -1371,7 +1717,7 @@ function Invoke-LaisBundleReclaim($Entry,[string]$Base,[string]$Backup,[int]$Tie
     if ($Entry.Policy.Mode -ne 'adaptive' -or !$Base -or !$Backup -or $Base -ieq $Backup -or $Tier -notin @(1,2)) { throw 'Reclaim nicht zulaessig.' }
     $null=Get-LaisBundleFingerprint $Entry
     Assert-LaisStorageIdle
-    $streams=Open-LaisBundle $Entry $Backup ($Tier -eq 2)
+    $streams=Open-LaisBundle $Entry $Backup ($Tier -eq 2) ($Tier+1)
     try {
         if (!$Recover) {
             foreach($r in $Entry.Manifest) {
@@ -1379,6 +1725,16 @@ function Invoke-LaisBundleReclaim($Entry,[string]$Base,[string]$Backup,[int]$Tie
             }
         }
         $tx=Open-LaisTransaction $Entry $Base ('reclaim-'+$Tier) $Recover
+        if ($tx.Proof.Closing) {
+            # No reclaim steps may be repeated after retirement, even with an identical backup.
+            foreach($r in $Entry.Manifest){
+                if (Get-LaisTransferItem (Join-Path $Base $r.Name)){throw 'Neue Kopie nach Reclaim. Kein erneutes Entfernen.'}
+            }
+            if (Get-LaisPlainItem (Get-LaisResidencePath $Entry $Base)){throw 'Neue Residenz nach Reclaim.'}
+            Close-LaisIntent $tx
+            Write-Host 'Reclaim-Abschluss verifiziert und bereinigt.'
+            return
+        }
         foreach($r in $Entry.Manifest) {
             $p=Join-Path $Base $r.Name;$q=Join-Path $tx.Stage ($r.Name+'.part')
             $present=Get-LaisTransferItem $p;$quarantine=Get-LaisTransferItem $q
@@ -1386,6 +1742,7 @@ function Invoke-LaisBundleReclaim($Entry,[string]$Base,[string]$Backup,[int]$Tie
             if ($present) {
                 $s=Get-LaisCheckedStream $p $r ([IO.FileShare]::None);$s.Dispose()
                 Assert-LaisStorageIdle
+                Assert-LaisIntent $tx
                 [IO.File]::Move($p,$q)
                 Invoke-LaisTransferCheckpoint 'quarantined'
             }
@@ -1396,12 +1753,18 @@ function Invoke-LaisBundleReclaim($Entry,[string]$Base,[string]$Backup,[int]$Tie
             $q=Join-Path $tx.Stage ($r.Name+'.part')
             if (Get-LaisTransferItem $q) {
                 $s=Get-LaisCheckedStream $q $r ([IO.FileShare]::None);$s.Dispose()
+                Assert-LaisIntent $tx
                 [IO.File]::Delete($q)
                 Invoke-LaisTransferCheckpoint 'reclaimed'
             }
         }
+        Assert-LaisIntent $tx
         $rp=Get-LaisResidencePath $Entry $Base
-        if (Get-LaisPlainItem $rp) { [IO.File]::Delete($rp) }
+        if (Get-LaisPlainItem $rp) {
+            Assert-LaisIntent $tx
+            [IO.File]::Delete($rp)
+            Invoke-LaisTransferCheckpoint 'residence-removed'
+        }
         Close-LaisTransaction $tx
         Write-Host ('Reclaim abgeschlossen: '+$Entry.Id+' / Tier '+$Tier+'; Backup unveraendert.')
     } finally { foreach($s in $streams.Values){$s.Dispose()} }
@@ -1451,7 +1814,7 @@ function Invoke-LaisStorageCommand($Opt,[string]$Root) {
             $entry=Get-LaisMaintenanceEntry $cat $Opt.StorageTarget
             $tier=[int]$Opt.PolicyTier
             if ($Opt.SubCommand -eq 'observe') {
-                $s=Open-LaisBundle $entry $roots[$tier] $false
+                $s=Open-LaisBundle $entry $roots[$tier] $false $tier
                 try { if ((Get-LaisResidence $entry $roots[$tier]) -eq [DateTime]::MaxValue) { Write-LaisResidence $entry $roots[$tier] } }
                 finally { foreach($f in $s.Values){$f.Dispose()} }
                 Write-Host 'Bundle frisch verifiziert; Verweildauer beobachtet.'
@@ -1476,9 +1839,9 @@ function Invoke-LaisStorageCommand($Opt,[string]$Root) {
                 foreach($tier in @(1,2)) {
                     if ($tier -eq 2 -and !$Opt.IncludeCold) { continue }
                     if (!$roots[$tier] -or !(Test-LaisIdleResidence $entry $roots[$tier] $tier $cfg $usage $now)) { continue }
-                    if ((Get-LaisBundleState $entry $roots[$tier] $false).State -ne 'SizeOnly') { continue }
+                    if ((Get-LaisBundleState $entry $roots[$tier] $false -Tier $tier).State -ne 'SizeOnly') { continue }
                     if ($tier -eq 1 -and !$roots[2]) { continue }
-                    if ($tier -eq 2 -and (Get-LaisBundleState $entry $roots[1] $false).State -eq 'Pending') { continue }
+                    if ($tier -eq 2 -and (Get-LaisBundleState $entry $roots[1] $false -Tier 1).State -eq 'Pending') { continue }
                     try {
                         $backup=if($tier -eq 1){$roots[2]}else{Get-LaisColdRoot $cfg}
                         Invoke-LaisBundleReclaim $entry $roots[$tier] $backup $tier $false
@@ -1492,8 +1855,8 @@ function Invoke-LaisStorageCommand($Opt,[string]$Root) {
         foreach($row in $ordered) {
             $entry=$cat.Models[$row.Id]
             if ($reclaimed.ContainsKey($entry.Id) -or $entry.Policy.Mode -ne 'adaptive' -or !$entry.Manifest -or $row.Count -lt $cfg.PromoteCount -or !$roots[2]) { continue }
-            $hot=Get-LaisBundleState $entry $roots[1] $false
-            $warm=Get-LaisBundleState $entry $roots[2] $false
+            $hot=Get-LaisBundleState $entry $roots[1] $false -Tier 1
+            $warm=Get-LaisBundleState $entry $roots[2] $false -Tier 2
             if ($hot.State -ne 'Incomplete' -or $warm.State -ne 'SizeOnly') { continue }
             $needed=[decimal]0
             foreach($r in $entry.Manifest) { if ($r.Name -in $hot.Missing) { $needed+=[decimal]$r.Bytes } }
@@ -1504,8 +1867,8 @@ function Invoke-LaisStorageCommand($Opt,[string]$Root) {
         foreach($entry in $cat.Models.Values) {
             if ($entry.Policy.Mode -ne 'adaptive' -or !$entry.Manifest) { continue }
             foreach($tier in @(1,2)) {
-                if (!$roots[$tier] -or (Get-LaisBundleState $entry $roots[$tier] $false).State -ne 'SizeOnly' -or (Get-LaisResidence $entry $roots[$tier]) -ne [DateTime]::MaxValue) { continue }
-                $s=Open-LaisBundle $entry $roots[$tier] $false
+                if (!$roots[$tier] -or (Get-LaisBundleState $entry $roots[$tier] $false -Tier $tier).State -ne 'SizeOnly' -or (Get-LaisResidence $entry $roots[$tier]) -ne [DateTime]::MaxValue) { continue }
+                $s=Open-LaisBundle $entry $roots[$tier] $false $tier
                 try { Write-LaisResidence $entry $roots[$tier] } finally { foreach($f in $s.Values){$f.Dispose()} }
             }
         }
@@ -1514,23 +1877,36 @@ function Invoke-LaisStorageCommand($Opt,[string]$Root) {
 }
 function Invoke-LaisSyncCommand($Opt,[string]$Root) {
     $cfg=Load-LaisStorageConfig $Root
-    if (!$cfg -or (!$Opt.Plan -and !$Opt.Apply) -or !$Opt.SyncTarget -or !$Opt.SyncAction) { throw 'Sync erfordert storage.json, --pull/--archive/--promote ID und --plan oder --apply.' }
-    if ($Opt.SyncAction -ne 'promote' -and !$cfg.ColdRoot) { throw 'ColdRoot fehlt.' }
+    if (!$cfg -or (!$Opt.Plan -and !$Opt.Apply) -or !$Opt.SyncTarget -or !$Opt.SyncAction) { throw 'Sync erfordert storage.json, --pull/--archive/--promote/--demote ID und --plan oder --apply.' }
+    if ($Opt.SyncAction -notin @('promote','demote') -and !$cfg.ColdRoot) { throw 'ColdRoot fehlt.' }
     $cat=Load-LaisCatalog $Root
     $entry=Get-LaisMaintenanceEntry $cat $Opt.SyncTarget
-    $from=if($Opt.SyncAction -eq 'pull'){3}else{2}
-    $to=switch($Opt.SyncAction){'pull'{2};'archive'{3};'promote'{1}}
+    $from=if($Opt.SyncAction -eq 'pull'){3}elseif($Opt.SyncAction -eq 'demote'){1}else{2}
+    $to=switch($Opt.SyncAction){'pull'{2};'archive'{3};'promote'{1};'demote'{2}}
     Write-Host ('Bundle: '+$entry.Id+' / Tier '+$from+' -> '+$to)
+    $confirmedId=$entry.Id
+    $confirmedHash=Get-LaisBundleFingerprint $entry
+    $confirmedMarker=$cfg.WarmMarker
+    if ($from -eq 1) { Write-Host ('Kopie ohne Policy- oder Quellaenderung: '+($entry.Files -join ', ')+'. Marker, Platz, Leerlauf, Journal und Hashes noch offen.') }
     if ($Opt.Plan) { Write-Host 'Vorschau: Cold nicht abgefragt, kein Hash, keine Aenderung.';return }
-    if (!(Confirm-Lais 'Komplettes Bundle verifizieren und transferieren? Keine Quelle loeschen.')) { return }
+    if (!(Confirm-Lais 'Komplettes Bundle verifizieren und transferieren? Keine Quelle loeschen.')) { Write-Host 'Abgelehnt.'; return }
     $lock=Get-LaisStorageLock $Root
     try {
         $cfg=Load-LaisStorageConfig $Root
         $cat=Load-LaisCatalog $Root
         $entry=Get-LaisMaintenanceEntry $cat $Opt.SyncTarget
         $roots=Get-LaisStorageRoots $Root $cfg
+        if ($from -eq 1 -and (!$roots[2] -or !$cfg.WarmMarker -or $cfg.WarmMarker -cne $confirmedMarker -or $entry.Id -cne $confirmedId -or
+            (Get-LaisBundleFingerprint $entry) -cne $confirmedHash)) { throw 'Warm offline oder Identitaet geaendert.' }
         if ($from -eq 3 -or $to -eq 3) { $roots[3]=Get-LaisColdRoot $cfg }
-        Invoke-LaisBundleTransfer $entry $roots[$from] $roots[$to] $from $to $cfg (Get-LaisHotUsed $cat $roots) $Opt.Recover
+        try {
+            Invoke-LaisBundleTransfer $entry $roots[$from] $roots[$to] $from $to $cfg (Get-LaisHotUsed $cat $roots) $Opt.Recover
+        } catch {
+            if ($from -eq 1 -and (Get-LaisTransferItem (Get-LaisTxnPath $entry $roots[$to]))) {
+                throw ("Pending: "+$_.Exception.Message+" Belege pruefen, bei Uebereinstimmung im selben Tools-Verzeichnis: lais sync --demote "+$Opt.SyncTarget+" --apply --recover")
+            }
+            throw
+        }
     } finally { $lock.Dispose() }
 }
 
@@ -1538,7 +1914,7 @@ function Invoke-LaisSyncCommand($Opt,[string]$Root) {
 
 function Show-LaisHelp {
     Write-Host @'
-LAIS 1.0.1  |  Local Artificial Intelligence Starter  |  Windows x64
+LAIS 1.1.0  |  Local Artificial Intelligence Starter  |  Windows x64
   lais setup ["D:\KI Tools"] [--plan]    Zentralen Pfad setzen, Tools auswaehlen
   lais update [llama|opencode|apogee|crush] [--check|--plan]
              (aktuelle passende Releases, getrennte Bestaetigungen)
@@ -1547,15 +1923,27 @@ LAIS 1.0.1  |  Local Artificial Intelligence Starter  |  Windows x64
   lais models                            Lokale GGUF-Dateien und Modellkennungen
   lais doctor [dual|solo|dense|mobil]    Diagnose, API, Logs, Projekt
   lais bench api --cache cold|warm|unknown
+  lais bench cache --cache cold          5 synthetische Anfragen, frische LAIS-Sitzung
+  lais bench fixtures [--reference PATH --work PATH [--prepare] --plan|--apply]
+             Anzeigen oder lokale Testkopie registrieren. --prepare nur fuer neue Ziele.
   lais bench coding --cache cold|warm|unknown [--agent opencode|apogee|crush]
              (im isolierten probe-c89-Vergleichsordner, mit laufendem Server)
   lais start [dual|solo|dense|mobil] [--plan] [--offline|--local|--hf-cache|--download]
+             [--cache-ram MIB] 0..16384, Standard 1024, auch doctor. 0 nur mit Backend-Nachweis.
+             Freigabe nur fuer verifizierten Backend-Bestand im LAIS-Katalog. UNKNOWN sperrt Start.
              [--64k] [--q8] [--mtp] [--xhigh] [--devices Vulkan1:Vulkan0]
   lais test                              Lokale API mit Werkzeugaufruf pruefen
   lais init [opencode|apogee|crush] [--64k|--ctx N] [--plan]
+  lais capabilities [--agent opencode|apogee|crush] [--json] [--plan]
+             Lokales EXE- und Skill-Inventar. Keine Programme starten.
   lais agents                            Agenten und laufende Prozesse anzeigen
   lais agent [opencode|apogee|crush] [--plan]
   lais chat [--plan]                    Llama Chat im Standardbrowser
+  lais model unregister ID|ALIAS --plan|--apply [--recover]
+  lais model rename ID|ALIAS NEWID --plan|--apply [--recover]
+             Nur Metadaten. Apply prueft ggf. Cold-Journale. Neue Nutzungs-/Residenzepoche.
+  lais sync --demote ID|ALIAS --plan|--apply [--recover]  Hot -> Warm, nur Kopie
+             Journal oder aktive Freigabe sperrt Zielkopie (Pending), auch ohne Journal.
   lais model [list]                      Modellkatalog anzeigen
   lais model register ID FILE... [--tier 1|2] [--backend llama|whisper] [--aliases A:B] [--plan]
   lais model adopt ID --tier 1|2 [--plan]  Metadaten ohne Hashes in-place verifizieren
@@ -1595,6 +1983,8 @@ LAIS 1.0.1  |  Local Artificial Intelligence Starter  |  Windows x64
   --raw-log                              Native Ausgabe ungekuerzt auch in der Konsole (start)
   --mtp nur mit dual und q4. --xhigh ausser bei mobil. Offline ist Standard.
   doctor akzeptiert Modell-/GPU-Optionen (nur Vorschau) und --agent-version.
+  OpenCode: aktive Pruefung mit --version, nur eindeutig erkannte 2.x.
+  Bun-PE-Version ist Diagnose. Plan und capabilities starten keinen Prozess.
   bench: cold = Neustart ohne vorherigen Chat-Auftrag (Selbstauskunft),
          warm = vorgewaermt; internes Modell-Warm-up ist moeglich,
          unknown = nicht vergleichbar. Ergebnisse lokal in logs.
@@ -1673,7 +2063,300 @@ function Show-LaisStatus([string]$Root) {
 # Agent registry: explicit names, no evaluation of user-supplied commands.
 function Get-LaisAgentIds { @('opencode','apogee','crush') }
 
-function Get-LaisAgent([string]$Id,[string]$Root) {
+function Get-LaisCapabilityRoot($Opt) {
+    $value=$Opt.Tools
+    if (!$value) { $value=$env:LAIS_TOOLS }
+    if (!$value -and (Get-LaisPlainItem $SettingsFile)) { $value=Read-LaisSmallMetadata $SettingsFile }
+    if (!$value) { $value=$env:LAIS_DEFAULT_TOOLS }
+    $value=$value.Trim().Trim('"').Replace('/','\')
+    Assert-LaisLocalVolume $value
+    $null=Get-LaisPlainItem $value
+    Resolve-LaisRoot $value
+}
+function Get-LaisSearchFolders {
+    # Never hand an inherited PATH to a shell or search remote elements.
+    $seen=@{}
+    $parts=([string]$env:PATH).Split(';')
+    if ($parts.Count -gt 256){[pscustomobject]@{unreadable=$true}}
+    foreach($part in @($parts | Select-Object -First 256)) {
+        $p=$part.Trim().Trim('"').Replace('/','\')
+        if ($p -notmatch '^[A-Za-z]:\\' -or $p.Substring(2) -match '[:*?"<>|]' -or $seen[$p]){continue}
+        $seen[$p]=$true
+        try {
+            Assert-LaisLocalVolume $p
+            $item=Get-LaisPlainItem $p
+            if ($item.PSIsContainer){$item.FullName}
+        } catch {
+            # Retain uncertainty without exporting the path or exception.
+            [pscustomobject]@{unreadable=$true}
+        }
+    }
+}
+function Find-LaisApplication($Id,$Folders) {
+    $unknown=$false
+    foreach($dir in $Folders) {
+        if ($dir -isnot [string]){$unknown=$true;continue}
+        try {
+            $p=[IO.Path]::Combine($dir,$Id+'.exe')
+            try { $attr=[IO.File]::GetAttributes($p) }
+            catch [IO.FileNotFoundException] {continue}
+            catch [IO.DirectoryNotFoundException] {continue}
+            if ($attr -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)){$unknown=$true;continue}
+            $version=$null
+            try {
+                $v=[Diagnostics.FileVersionInfo]::GetVersionInfo($p).FileVersion
+                if ($v -cmatch '\A[0-9]{1,8}(\.[0-9]{1,8}){1,3}\z'){$version=$v}
+            } catch {}
+            return @{state='available';version=$version;path=$p}
+        } catch {$unknown=$true}
+    }
+    return @{state=$(if($unknown){'unknown'}else{'not-resolved'})}
+}
+function Get-LaisProjectSkills {
+    Assert-LaisLocalVolume $ProjectDir
+    $base=Join-Path $ProjectDir '.claude\skills'
+    $item=Get-LaisPlainItem $base
+    if (!$item){return}
+    if (!$item.PSIsContainer){throw 'Skill-Verzeichnis ungueltig.'}
+    $list=@(Get-ChildItem -LiteralPath $base -Directory -Force | Select-Object -First 33)
+    if ($list.Count -gt 32){throw 'Maximal 32 Projekt-Skills.'}
+    foreach($d in $list | Sort-Object Name) {
+        if ($d.Name -cnotmatch '\A[a-z0-9][a-z0-9_-]{0,47}\z'){continue}
+        $p=Join-Path $d.FullName 'SKILL.md'
+        $f=Get-LaisPlainItem $p
+        if (!$f -or $f.PSIsContainer -or $f.Length -gt 131072 -or $f.LinkType){continue}
+        if ([IO.File]::ReadAllText($p) -cnotmatch ('(?m)^name: *'+[regex]::Escape($d.Name)+' *\r?$')){continue}
+        [ordered]@{id=$d.Name;sha256=(Get-LaisFileSha256 $p 6>$null)}
+    }
+}
+function Get-LaisCapabilities($Opt,$Root,[bool]$Coding=$false) {
+    $roles=@{git='vcs';tack='build';tcc='C compiler';gcc='C compiler';clang='C compiler';gcov='coverage';cdxu='utility';
+        rg='search';grep='search';find='Windows find.exe / not POSIX';where='where.exe / not Where-Object';fd='search';
+        findstr='search';powershell='shell';pwsh='shell';bash='shell';wsl='not authorized';cmd='shell'}
+    $dirs=@(Get-LaisSearchFolders)
+    $agentId=$Opt.Agent
+    if ($agentId){$roles[$agentId]='agent'}
+    $items=@();$blocked=@();$paths=@{}
+    foreach($id in $roles.Keys | Sort-Object) {
+        $search=$dirs
+        if ($id -eq $agentId -and (Get-LaisPlainItem $Root).PSIsContainer) { $search=@($Root)+$dirs }
+        try {
+            $obs=Find-LaisApplication $id $search
+            if ($obs -isnot [hashtable] -or $obs.state -cnotin @('available','not-resolved','unknown') -or
+                ($obs.state -eq 'available' -and (!$obs.path -or [IO.Path]::GetFileName($obs.path) -ine ($id+'.exe')))) {throw 'probe'}
+        } catch { $obs=@{state='unknown'} }
+        $version=$null
+        if ($obs.state -eq 'available'){
+            $paths[$id]=$obs.path
+            if ($obs.version -is [string] -and $obs.version -cmatch '\A[0-9]{1,8}(\.[0-9]{1,8}){1,3}\z'){$version=$obs.version}
+        }
+        $required=($id -eq $agentId -or ($Coding -and $id -eq 'gcc'))
+        if ($required -and $obs.state -ne 'available'){$blocked+=($id+':'+$obs.state)}
+        $items+=[ordered]@{id=$id;role=$roles[$id];required=$required;state=$obs.state;source='launcher';kind='Application';
+            candidate=$(if($obs.state -eq 'available'){$id+'.exe'}else{$null});file_version=$version}
+    }
+    $manifest=[ordered]@{schema=1;launcher=('Windows PowerShell '+$PSVersionTable.PSVersion);caller=$null;tool_shell=$null;
+        agent=$agentId;delivery='unknown';loaded_skills=$null;tools=$items;skills=@(Get-LaisProjectSkills);blocked=$blocked}
+    return @{Manifest=$manifest;Paths=$paths}
+}
+function Show-LaisCapabilities($Manifest,[bool]$Json) {
+    $data=ConvertTo-Json $Manifest -Depth 8 -Compress
+    if ($data.Length -gt 24576){throw 'Inventar zu gross.'}
+    if ($Json){return $data}
+    Write-Host ($Manifest.launcher+' / Aufrufer und Agenten-Shell unbekannt. Nur lokale EXE-Metadaten.')
+    foreach($tool in $Manifest.tools){Write-Host ("{0,-12} {1,-14} {2} {3}" -f $tool.id,$tool.state,$tool.role,$tool.file_version)}
+    Write-Host ('Projekt-Skills (Laden unbekannt): '+(@($Manifest.skills | ForEach-Object {$_.id}) -join ', '))
+    if ($Manifest.blocked.Count){Write-Host ('Blockiert: '+($Manifest.blocked -join ', '))}
+}
+# OpenCode embeds Bun. The PE resources describe the host, not the CLI.
+function ConvertFrom-LaisOpenCodeVersion([string]$Text) {
+    if ($Text.Length -gt 256 -or $Text -cnotmatch '\Aopencode v((?:0|[1-9][0-9]{0,7})(?:\.(?:0|[1-9][0-9]{0,7})){2})(?:\r?\n)?\z') {
+        throw 'OpenCode Programmversion UNKNOWN: eindeutige Ausgabe opencode vX.Y.Z erwartet.'
+    }
+    return $Matches[1]
+}
+
+function New-LaisOpenCodeProbeInfo([string]$Exe,[string]$Dir) {
+    $info=[Diagnostics.ProcessStartInfo]::new($Exe,'--version')
+    $info.UseShellExecute=$false
+    $info.CreateNoWindow=$true
+    $info.RedirectStandardInput=$true
+    $info.RedirectStandardOutput=$true
+    $info.RedirectStandardError=$true
+    $info.WorkingDirectory=$Dir
+    $vars=$info.EnvironmentVariables
+    $vars.Clear()
+    $vars['SystemRoot']=[IO.Directory]::GetParent([Environment]::SystemDirectory).FullName
+    $vars['WINDIR']=$vars['SystemRoot']
+    $vars['PATH']=[Environment]::SystemDirectory
+    foreach($key in 'TEMP','TMP','HOME','USERPROFILE','LOCALAPPDATA','APPDATA','XDG_CONFIG_HOME','XDG_CACHE_HOME','XDG_DATA_HOME','XDG_STATE_HOME'){
+        $vars[$key]=$Dir
+    }
+    foreach($key in 'AUTOUPDATE','MODELS_FETCH','DEFAULT_PLUGINS','LSP_DOWNLOAD','CLAUDE_CODE','EXTERNAL_SKILLS','SHARE','PROJECT_CONFIG'){
+        $vars['OPENCODE_DISABLE_'+$key]='true'
+    }
+    foreach($key in 'HTTP_PROXY','HTTPS_PROXY','ALL_PROXY'){$vars[$key]='http://127.0.0.1:1'}
+    $vars['GIT_CONFIG_NOSYSTEM']='1'
+    $vars['GIT_CONFIG_GLOBAL']='NUL'
+    $vars['GIT_TERMINAL_PROMPT']='0'
+    $vars['DO_NOT_TRACK']='1'
+    return $info
+}
+
+function Invoke-LaisOpenCodeVersionProcess([string]$Exe) {
+    $parent=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+    Assert-LaisLocalVolume $parent
+    Assert-LaisPlainPath $parent
+    $dir=Join-Path $parent ('lais-oc-'+[guid]::NewGuid().ToString('N'))
+    $p=[Diagnostics.Process]::new()
+    $started=$false
+    $owned=$false
+    try {
+        $null=New-Item -Path $dir -ItemType Directory -ErrorAction Stop
+        $owned=$true
+        $p.StartInfo=New-LaisOpenCodeProbeInfo $Exe $dir
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        $started=$p.Start()
+        if (!$started){throw 'Kein Versionsprozess.'}
+        $p.StandardInput.Close()
+        # Read both pipes concurrently. A full buffer, even before EOF, is a refusal.
+        $pipes=foreach($stream in $p.StandardOutput.BaseStream,$p.StandardError.BaseStream){
+            @{stream=$stream;bytes=[byte[]]::new(257);count=0;done=$false;task=$null}
+        }
+        do {
+            if ($timer.ElapsedMilliseconds -ge 30000){throw 'Timeout (30 s).'}
+            foreach($pipe in $pipes){
+                if ($pipe.done){continue}
+                if (!$pipe.task){
+                    $pipe.task=$pipe.stream.ReadAsync($pipe.bytes,$pipe.count,257-$pipe.count)
+                }
+                if (!$pipe.task.IsCompleted){continue}
+                $n=$pipe.task.GetAwaiter().GetResult()
+                $pipe.task=$null
+                if (!$n){$pipe.done=$true;continue}
+                $pipe.count+=$n
+                if ($pipe.count -gt 256){throw 'Versionsausgabe zu lang.'}
+            }
+            if ($pipes[0].done -and $pipes[1].done -and $p.HasExited){break}
+            Start-Sleep -Milliseconds 10
+        } while ($true)
+        return @{Exit=$p.ExitCode;Stdout=[Text.Encoding]::ASCII.GetString($pipes[0].bytes,0,$pipes[0].count);StderrBytes=$pipes[1].count}
+    } finally {
+        try {
+            if ($started -and !$p.HasExited){$p.Kill();[void]$p.WaitForExit(2000)}
+        } finally {
+            $p.Dispose()
+            if ($owned){
+                Assert-LaisPlainPath $dir
+                [IO.Directory]::Delete($dir,$true)
+            }
+        }
+    }
+}
+
+function Open-LaisOpenCodeFile([string]$Exe) {
+    if ($Exe -notmatch '^[A-Za-z]:\\' -or $Exe.Substring(2) -match '[:*?"<>|\x00-\x1f]' -or
+        [IO.Path]::GetFullPath($Exe) -cne $Exe -or [IO.Path]::GetFileName($Exe) -ine 'opencode.exe'){
+        throw 'OpenCode-Pfad ungueltig.'
+    }
+    Assert-LaisLocalVolume $Exe
+    $item=Get-LaisPlainItem $Exe
+    if (!$item -or $item.PSIsContainer -or $item.LinkType -or $item.Length -le 0){throw 'OpenCode-Datei nicht eindeutig.'}
+    return [IO.File]::Open($Exe,'Open','Read','Read')
+}
+
+function Get-LaisOpenCodeMetadata([string]$Exe) {
+    return [Diagnostics.FileVersionInfo]::GetVersionInfo($Exe)
+}
+
+function Get-LaisOpenCodeEvidence([string]$Exe,[switch]$FromPath,[string]$ExpectedHash) {
+    $file=Open-LaisOpenCodeFile $Exe
+    try {
+        $hash=Get-LaisFileSha256 $Exe 6>$null
+        if ($ExpectedHash -and $hash -ine $ExpectedHash){throw 'OpenCode-Identitaet geaendert.'}
+        if ($FromPath -and !(Confirm-Lais "PATH-Programm $Exe (SHA-256 $hash) fuer --version ausfuehren?")){
+            throw 'OpenCode-Versionsabfrage abgelehnt.'
+        }
+        $pe=Get-LaisOpenCodeMetadata $Exe
+        try { $reply=Invoke-LaisOpenCodeVersionProcess $Exe }
+        catch {throw ('OpenCode Programmversion UNKNOWN: '+$_.Exception.Message)}
+        if ($reply.Exit -isnot [int] -or $reply.Exit -ne 0 -or $reply.StderrBytes -isnot [int] -or
+            $reply.StderrBytes -ne 0 -or $reply.Stdout -isnot [string]){
+            throw 'OpenCode Programmversion UNKNOWN: Versionsabfrage fehlgeschlagen oder Fehlerausgabe.'
+        }
+        $version=ConvertFrom-LaisOpenCodeVersion $reply.Stdout
+        $state=Get-LaisLimitContract opencode $version
+        if ($state -ne 'documented'){throw "OpenCode $version inkompatibel. OpenCode 2.x erforderlich."}
+        if ((Get-LaisFileSha256 $Exe 6>$null) -cne $hash){throw 'OpenCode-Identitaet geaendert.'}
+        $product=if ($pe.ProductVersion -cmatch '\A[0-9]{1,8}(?:\.[0-9]{1,8}){2,3}\z'){$pe.ProductVersion}else{$null}
+        return [ordered]@{program_version=$version;product_version=$product;runtime=$(if($pe.ProductName -ceq 'Bun'){'Bun'}else{$null})
+            exe_sha256=$hash;state=$state;source='--version'}
+    } finally {$file.Dispose()}
+}
+
+function Get-LaisLimitContract($Agent,$Version) {
+    # AGENT-MATRIX documents configuration syntax, never measured capacity.
+    if ($Agent -eq 'apogee'){return 'unmanaged'}
+    if ($Version -isnot [string] -or $Version -cnotmatch '\A\d{1,8}(?:\.\d{1,8}){2}(?:\.0)?\z'){return 'unknown'}
+    if ($Agent -eq 'opencode'){
+        if ($Version -cmatch '^2\.'){return 'documented'}
+        return 'unsupported'
+    }
+    if ($Agent -eq 'crush' -and $Version -cmatch '^1\.1\.0(?:\.0)?$'){return 'documented'}
+    return 'unknown'
+}
+function Get-LaisAgentPreflight($Opt,$Root,[bool]$Coding=$false) {
+    $cap=Get-LaisCapabilities $Opt $Root $Coding
+    $m=$cap.Manifest
+    $found=@($m.tools | Where-Object {$_.state -eq 'available' -and $_.id -ne 'wsl'} | ForEach-Object {$_.candidate})
+    Write-Host ('Zum Kopieren: Launcher fand '+($found -join ', ')+'. Vor Aenderungen in der eigenen Tool-Shell Dialekt, Anwendungen und geladene Skills pruefen. Keine Installation oder Rechteaenderung.')
+    if ($m.blocked.Count){
+        if (!$Opt.Plan){throw ('Start blockiert: '+($m.blocked -join ', '))}
+        Write-Host ('Plan blockiert: '+($m.blocked -join ', '))
+    }
+    $version=$null
+    if ($Opt.Agent -eq 'opencode'){
+        if ($Opt.Plan){
+            Write-Host 'OpenCode Programmversion UNKNOWN (Plan ohne Versionsprozess).'
+            return $cap
+        }
+        $exe=$cap.Paths.opencode
+        $external=[IO.Path]::GetDirectoryName($exe) -ine $Root
+        $proof=Get-LaisOpenCodeEvidence $exe -FromPath:$external
+        $cap.OpenCodePath=$exe
+        $m.limit_contract=$proof
+        Write-Host "OpenCode $($proof.program_version) / --version / SHA-256 $($proof.exe_sha256)"
+        return $cap
+    }
+    if ($cap.Paths[$Opt.Agent]) {
+        try {
+            $product=[Diagnostics.FileVersionInfo]::GetVersionInfo($cap.Paths[$Opt.Agent]).ProductVersion
+            if ($product -cmatch '\A\d{1,8}(?:\.\d{1,8}){2}(?:\.0)?\z'){$version=$product}
+        } catch {}
+    }
+    $contract=Get-LaisLimitContract $Opt.Agent $version
+    $m.limit_contract=[ordered]@{product_version=$version;state=$contract;source='PE'}
+    Write-Host ("Agent "+$Opt.Agent+" / Produktversion "+$version+" / Limit-Vorlage "+$contract)
+    if ($contract -eq 'unsupported' -and !$Opt.Plan){throw 'OpenCode 2.x fuer die lokale Limit-Vorlage erforderlich.'}
+    if ($contract -eq 'unknown' -and !$Opt.Plan -and
+        !(Confirm-Lais 'Produktversion oder Limit-Vorlage unbekannt. Kontext- und Ausgabelimit manuell geprueft?')){
+        throw 'Limit-Kompatibilitaet nicht bestaetigt.'
+    }
+    return $cap
+}
+function Get-LaisPreflightAgent($Opt,$Root,$Cap) {
+    $exe=$Cap.Paths[$Opt.Agent]
+    $source=if(!$exe){'missing'}elseif([IO.Path]::GetDirectoryName($exe) -ieq $Root){'tools'}else{'PATH'}
+    $agent=@{Id=$Opt.Agent;Exe=$exe;Source=$source}
+    if ($Opt.Agent -eq 'opencode'){
+        $agent.OpenCodePath=$Cap.OpenCodePath
+        $agent.OpenCodeProof=$Cap.Manifest.limit_contract
+    }
+    return $agent
+}
+
+function Get-LaisAgent([string]$Id,[string]$Root,$Cap=$null) {
+    if ($Cap){return Get-LaisPreflightAgent @{Agent=$Id} $Root $Cap}
     if ($Id -notin @(Get-LaisAgentIds)) { throw 'Unbekannter Agent.' }
     $id = $Id.ToLowerInvariant()
     $path = Join-Path $Root ($id+'.exe')
@@ -1715,8 +2398,14 @@ function Show-LaisAgents([string]$Root) {
     Write-Host 'OpenCode-Dienst bei Bedarf bewusst beenden: opencode service stop'
 }
 
-function Get-LaisCrushConfig([int]$Context) {
-    $out = [Math]::Min(8192,[Math]::Floor($Context/4))
+function Get-LaisOutputReserve($Agent,[int]$Context,[bool]$Legacy=$false) {
+    if ($Legacy){return [int][Math]::Min(8192.0,[Math]::Floor($Context/4))}
+    $cap=if ($Agent -eq 'crush'){4096}else{8192}
+    return [Math]::Min($cap,[int][Math]::Floor($Context/2))
+}
+
+function Get-LaisCrushConfig([int]$Context,[bool]$Legacy=$false) {
+    $out = Get-LaisOutputReserve 'crush' $Context $Legacy
     return (@(
         '# LAIS local model configuration. Review before running Crush.'
         'provider add lais --type completions --base-url http://127.0.0.1:8080/v1'
@@ -1772,12 +2461,11 @@ function Assert-LaisSelectedAgentReady($Opt,[string]$Root) {
         $contents = [IO.File]::ReadAllText($path).Replace("`r`n","`n").TrimEnd()
         $match = [regex]::Match($contents,'--context-window ([0-9]+)\b')
         if (!$match.Success) { throw 'Crush-Kontext fehlt.' }
-        $ctx = Convert-LaisNumber $match.Groups[1].Value 1024 262144 $true
-        if ($contents -cne (Get-LaisCrushConfig $ctx)) { throw 'crushrc weicht von der lokalen LAIS-Vorlage ab. Kein automatischer Start.' }
+        $ctx = [int](Convert-LaisNumber $match.Groups[1].Value 1024 262144 $true)
+        if ($contents -cne (Get-LaisCrushConfig $ctx) -and $contents -cne (Get-LaisCrushConfig $ctx $true)) { throw 'crushrc weicht von der lokalen LAIS-Vorlage ab. Kein automatischer Start.' }
         $session = Get-LaisLatestSession $Root
-        if ((Test-LaisSessionOwner $session @(Get-LaisListeners)) -and $ctx -gt $session.metadata.model.context) {
-            throw 'Crush-Kontext groesser als angeforderter Serverkontext.'
-        }
+        $reserve=[int][regex]::Match($contents,'--default-max-tokens (\d+)\b').Groups[1].Value
+        Assert-LaisConfiguredWindow $session $ctx $reserve
     }
     # These are launch defaults, not an outbound network firewall. Native
     # agents can load global/parent project config, MCP, plugins and tools.
@@ -1797,8 +2485,20 @@ function Invoke-LaisSelectedAgent($Opt,$Agent) {
         }
         $argv = @($launch.Args)
         $exe = [string]$Agent.Exe
-        & $exe @argv
-        $script:AgentExit = $LASTEXITCODE
+        $guard=$null
+        try {
+            if ($Agent.Id -eq 'opencode'){
+                $proof=$Agent.OpenCodeProof
+                if (!$proof -or $Agent.OpenCodePath -cne $exe -or $proof.source -cne '--version' -or
+                    $proof.state -cne 'documented' -or (Get-LaisLimitContract opencode $proof.program_version) -ne 'documented'){
+                    throw 'OpenCode-Versionsbeleg fehlt.'
+                }
+                $guard=Open-LaisOpenCodeFile $exe
+                if ((Get-LaisFileSha256 $exe 6>$null) -cne $proof.exe_sha256){throw 'OpenCode-Identitaet vor Start geaendert.'}
+            }
+            & $exe @argv
+            $script:AgentExit = $LASTEXITCODE
+        } finally {if ($guard){$guard.Dispose()}}
     } finally {
         foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key,$saved[$key],'Process') }
         foreach ($p in Get-LaisAgentProcesses $Agent.Id) {
@@ -1830,11 +2530,11 @@ function Get-LaisPackages {
 }
 
 function Get-LaisPin($Package) {
-    # Archive digests checked against the GitHub release assets on 2026-12-16.
-    if ($Package.Kind -eq 'server' -and $Package.Tag -ceq 'b13375') {
-        return @{Tag='b13375'; Name='llama-b13375-bin-win-vulkan-x64.zip'; Bytes=30733061
-            Sha='6648b367b02b075b0a36b7b2f7033d8489ab95e6390803920d8b93c8cda4952f'
-            Url='https://github.com/ggml-org/llama.cpp/releases/download/b13375/llama-b13375-bin-win-vulkan-x64.zip'}
+    # ggml-org/llama.cpp asset 925756591, verified 2026-12-28 against all 52 profile files.
+    if ($Package.Kind -eq 'server' -and $Package.Tag -ceq 'b13642') {
+        return @{Tag='b13642'; Name='llama-b13642-bin-win-vulkan-x64.zip'; Bytes=31158122
+            Sha='bc28e0f0d391e16449a807cea6ff3ab49b036aaab85c621f5e629d81a30db3b8'
+            Url='https://github.com/ggml-org/llama.cpp/releases/download/b13642/llama-b13642-bin-win-vulkan-x64.zip'}
     }
     if ($Package.Id -eq 'opencode' -and $Package.Tag -ceq 'v2.5.1') {
         return @{Tag='v2.5.1'; Name='opencode-windows-x64.zip'; Bytes=135743746
@@ -2025,6 +2725,17 @@ function Expand-LaisPackage([string]$Zip,[string]$OutDir,[string]$Exe) {
     return $matchesExe[0]
 }
 
+# Keep the verified bytes read-locked through extraction.
+function Expand-LaisVerifiedPackage($Zip,$Asset,$Stage,$Package) {
+    $lease=[IO.File]::Open($Zip,'Open','Read','Read')
+    try {
+        if ($Package.Kind -eq 'server'){ Assert-LaisBackendAsset $Asset }
+        Assert-LaisArchive $Zip $Asset
+        Write-Host 'SHA-256 OK. Entpacken und Archivlayout pruefen ...'
+        return Expand-LaisPackage $Zip (Join-Path $Stage 'files') $Package.Exe
+    } finally { $lease.Dispose() }
+}
+
 function Install-LaisPackage($Package, [string]$Root) {
     $isServer = $Package.Kind -eq 'server'
     if ($isServer) {
@@ -2052,10 +2763,12 @@ function Install-LaisPackage($Package, [string]$Root) {
     Write-Host "Ziel     $target"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $asset = Get-LaisPin $Package
+    if ($isServer -and !$asset){throw "Backend-Version $($Package.Tag) UNKNOWN: kein Setup-Pin."}
     if (!$asset) {
         if (!(Confirm-Lais 'Kein fest hinterlegter Hash. Release-Daten und SHA-256 bei GitHub abrufen?')) { return }
         $asset = Request-LaisAsset $Package
     }
+    if ($isServer) { Assert-LaisBackendAsset $asset }
     Write-Host $asset.Url
     Write-Host ('Umfang   {0:N1} MiB' -f ($asset.Bytes / 1MB))
     Write-Host "SHA-256  $($asset.Sha)"
@@ -2065,12 +2778,14 @@ function Install-LaisPackage($Package, [string]$Root) {
     try {
         $zip = Join-Path $stage 'release.zip'
         Receive-LaisArchive $asset $zip
-        Assert-LaisArchive $zip $asset
-        Write-Host 'SHA-256 OK. Entpacken und Archivlayout pruefen ...'
-        $exe = Expand-LaisPackage $zip (Join-Path $stage 'files') $Package.Exe
+        $exe = Expand-LaisVerifiedPackage $zip $asset $stage $Package
         Write-Host 'Werkzeug installieren ...'
         # Same-volume moves refuse an existing destination, including a racing install.
         if ($isServer) {
+            $candidate=Open-LaisBackend $exe.FullName
+            try {
+                if ($candidate.Spec.tag -cne $asset.Tag){throw 'Backend-Profil passt nicht zum Setup-Paket.'}
+            } finally { Close-LaisBackend $candidate }
             if (![IO.File]::Exists((Join-Path $exe.DirectoryName 'ggml-vulkan.dll'))) { throw 'Vulkan-Backend fehlt im Paket.' }
             [IO.Directory]::Move($exe.DirectoryName,$target)
         }
@@ -2096,6 +2811,12 @@ function Invoke-LaisSetup([string]$Root,[bool]$AskPath,[bool]$Plan) {
     if ($Plan) { Write-Host 'Vorschau. Keine Aenderung, keine Netzabfrage.'; return }
     if (!(Confirm-Lais 'Ordner anlegen, fehlende LAIS-Dateien kopieren und Pfad fuer diesen Benutzer speichern?')) {
         Write-Host 'Einrichtung abgebrochen.'; return
+    }
+    # A launcher carrying a different catalogue must not strand the installed pair.
+    $existingServer=Find-LaisServer $Root
+    if ($existingServer){
+        $existingPair=Open-LaisBackend $existingServer
+        Close-LaisBackend $existingPair
     }
     [void][IO.Directory]::CreateDirectory((Join-Path $Root 'models'))
     foreach ($name in @('lais.cmd','lais_quickstart.md')) {
@@ -2146,7 +2867,7 @@ function Get-LaisUpdateVersion($Package,[string[]]$Lines) {
     if ($Package.Kind -eq 'server') {
         $hits = @([regex]::Matches($text,'(?im)^\s*version:\s+[^\r\n]*?\(build\s+([0-9]+)\b') | ForEach-Object { 'b'+$_.Groups[1].Value } | Select-Object -Unique)
     } elseif ($Package.Id -eq 'opencode') {
-        $hits = @([regex]::Matches($text,'(?im)^\s*(?:opencode\s+)?v?(2\.[0-9]+\.[0-9]+)\s*$') | ForEach-Object { 'v'+$_.Groups[1].Value } | Select-Object -Unique)
+        $hits = @('v'+(ConvertFrom-LaisOpenCodeVersion $text))
     } else {
         $label = [regex]::Escape($Package.Id)
         # Apogee release binaries append SemVer build metadata; it has no release precedence.
@@ -2165,10 +2886,16 @@ function Compare-LaisUpdateTag($Package,[string]$Current,[string]$Candidate) {
     return ([version]$Candidate.Substring(1)).CompareTo([version]$Current.Substring(1))
 }
 
-function Invoke-LaisUpdateProbe($Package,[string]$Exe) {
+function Invoke-LaisUpdateProbe($Package,[string]$Exe,[string]$ExpectedHash) {
+    if ($Package.Id -eq 'opencode'){
+        $proof=Get-LaisOpenCodeEvidence $Exe -ExpectedHash $ExpectedHash
+        return 'v'+$proof.program_version
+    }
     # Run only --version, bounded; never kill an existing server or agent.
     $p = New-Object Diagnostics.Process
+    $binding=$null
     try {
+        if ($Package.Kind -eq 'server'){ $binding=Open-LaisBackend $Exe }
         $p.StartInfo.FileName = $Exe
         $p.StartInfo.Arguments = '--version'
         $p.StartInfo.WorkingDirectory = [IO.Path]::GetDirectoryName($Exe)
@@ -2185,8 +2912,10 @@ function Invoke-LaisUpdateProbe($Package,[string]$Exe) {
         }
         if (!$stdout.Wait(2000) -or !$stderr.Wait(2000)) { throw 'Versionsausgabe nicht abgeschlossen.' }
         if ($p.ExitCode -ne 0) { throw "Versionsprozess Exit $($p.ExitCode)." }
-        return Get-LaisUpdateVersion $Package @($stdout.Result,$stderr.Result)
-    } finally { $p.Dispose() }
+        $tag=Get-LaisUpdateVersion $Package @($stdout.Result,$stderr.Result)
+        if ($binding -and $binding.Spec.tag -cne $tag){throw 'Backend-Version UNKNOWN: Ausgabe widerspricht dem Profil.'}
+        return $tag
+    } finally { Close-LaisBackend $binding; $p.Dispose() }
 }
 
 function Assert-LaisUpdateIdle {
@@ -2227,6 +2956,7 @@ function Switch-LaisUpdateTarget([string]$Target,[string]$Candidate,[string]$Bac
 
 function Invoke-LaisPackageUpdate($Package,$Asset,[string]$Root,$Paths,[string]$Current,[string]$OriginalHash) {
     $isServer = $Package.Kind -eq 'server'
+    if ($isServer){ Assert-LaisBackendAsset $Asset }
     $suffix = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)
     $backup = $Paths.Target+'.bak-update-'+$suffix
     $stage = Join-Path $Root ('.lais-update-'+[Guid]::NewGuid().ToString('N'))
@@ -2244,22 +2974,27 @@ function Invoke-LaisPackageUpdate($Package,$Asset,[string]$Root,$Paths,[string]$
         [void][IO.Directory]::CreateDirectory($stage)
         $zip = Join-Path $stage 'release.zip'
         Receive-LaisArchive $Asset $zip
-        Assert-LaisArchive $zip $Asset
-        Write-Host 'SHA-256 OK. Entpacken und Archivlayout pruefen ...'
-        $exe = Expand-LaisPackage $zip (Join-Path $stage 'files') $Package.Exe
+        $exe = Expand-LaisVerifiedPackage $zip $Asset $stage $Package
         if ($isServer -and ![IO.File]::Exists((Join-Path $exe.DirectoryName 'ggml-vulkan.dll'))) { throw 'Vulkan-Backend fehlt im Paket.' }
+        $stagedHash=if ($Package.Id -eq 'opencode'){Get-LaisFileSha256 $exe.FullName}
         Write-Host 'Version des entpackten Werkzeugs pruefen ...'
-        if ((Invoke-LaisUpdateProbe $Package $exe.FullName) -cne $Asset.Tag) { throw 'Versionsausgabe des entpackten Werkzeugs weicht vom Release-Tag ab.' }
+        if ((Invoke-LaisUpdateProbe $Package $exe.FullName $stagedHash) -cne $Asset.Tag) { throw 'Versionsausgabe des entpackten Werkzeugs weicht vom Release-Tag ab.' }
         $record.new_exe_sha256 = (Get-LaisFileSha256 $exe.FullName)
+        if ($stagedHash -and $stagedHash -cne $record.new_exe_sha256){throw 'OpenCode-Identitaet nach Versionsabfrage geaendert.'}
         Assert-LaisUpdateIdle
         $now = Get-LaisUpdateTarget $Package $Root
         if (!$now.Exe -or $now.Exe -ine $Paths.Exe -or (Get-LaisFileSha256 $now.Exe) -ine $OriginalHash) { throw 'Installiertes Werkzeug wurde inzwischen veraendert. Kein Austausch.' }
+        if ($isServer){
+            $prior=Open-LaisBackend $now.Exe
+            try { if ($prior.Spec.tag -cne $Current){throw 'Bisheriges Profil geaendert.'} }
+            finally { Close-LaisBackend $prior }
+        }
         $candidate = if ($isServer) { $exe.DirectoryName } else { $exe.FullName }
         Write-Host 'Bisherige Version sichern und Werkzeug austauschen ...'
         Switch-LaisUpdateTarget $Paths.Target $candidate $backup $isServer {
             Write-Host 'Installierte Version und EXE-Hash pruefen ...'
             $installed = Get-LaisUpdateTarget $Package $Root
-            if (!$installed.Exe -or (Get-LaisFileSha256 $installed.Exe) -ine $record.new_exe_sha256 -or (Invoke-LaisUpdateProbe $Package $installed.Exe) -cne $Asset.Tag) {
+            if (!$installed.Exe -or (Get-LaisFileSha256 $installed.Exe) -ine $record.new_exe_sha256 -or (Invoke-LaisUpdateProbe $Package $installed.Exe $record.new_exe_sha256) -cne $Asset.Tag) {
                 throw 'Installierte Version nicht verifiziert.'
             }
         }
@@ -2313,11 +3048,19 @@ function Invoke-LaisUpdate($Opt,[string]$Root) {
                 }
                 if (!$Opt.UpdateCheck) { Assert-LaisUpdateIdle }
                 $originalHash = (Get-LaisFileSha256 $paths.Exe)
-                $current = Invoke-LaisUpdateProbe $pkg $paths.Exe
+                $current = Invoke-LaisUpdateProbe $pkg $paths.Exe $originalHash
                 $pkg.Tag='auto'
                 $asset = Request-LaisAsset $pkg
                 $compare = Compare-LaisUpdateTag $pkg $current $asset.Tag
                 Write-Host "$($pkg.Name): installiert $current / Release-Kandidat $($asset.Tag)"
+                if ($pkg.Kind -eq 'server'){
+                    try { Assert-LaisBackendAsset $asset }
+                    catch {
+                        if (!$Opt.UpdateCheck -and $compare -gt 0){throw}
+                        Write-Warning $_.Exception.Message
+                        if ($compare -gt 0){continue}
+                    }
+                }
                 if ($compare -le 0) { Write-Host 'Kein neueres passendes Release. Kein Downgrade.'; continue }
                 if ($Opt.UpdateCheck) {
                     Write-Host 'Update verfuegbar.'
@@ -2513,6 +3256,545 @@ function Format-LaisLoadMode($Selection) {
     return "$mode ($($Selection.source)$ignored; Konfiguration, kein Laufzeitnachweis)"
 }
 
+# Bounded offline text diagnosis. A parsed version has no launch authority.
+function Get-LaisCacheSupport($Version,$Help,[int]$MiB) {
+    if (!(Test-LaisNonnegativeInteger $Version.Exit) -or !(Test-LaisNonnegativeInteger $Help.Exit) -or $Version.Exit -ne 0 -or $Help.Exit -ne 0){throw 'Backend --version/--help fehlgeschlagen.'}
+    $ver=@($Version.Lines | Where-Object {$_ -match '^\s*version:'})
+    if ($ver.Count -ne 1 -or $ver[0] -isnot [string] -or $ver[0] -match '[\r\n]' -or
+        $ver[0] -notmatch '^\s*version:\s*(b?[1-9]\d{0,8}|\d{1,8}(?:\.\d{1,8}){1,3}(?:-dev)?)(?:\s+\([^()]*\))?\s*$'){
+        throw 'Backend-Version nicht belegt. Lokale --version pruefen.'
+    }
+    $identity=$Matches[1]
+
+    # 1. Read logical declarations. A comma continues the name list in
+    # either column, including across empty lines. Once the list ends,
+    # commas belong to the description (for example the RAM limits).
+    $name='--?[A-Za-z_?][A-Za-z0-9_?-]*'
+    $option=[regex]('^'+$name+'$')
+    $tokens=[regex]'[^\s,=]+|[,=]'
+    $declarations=[Collections.Generic.List[object]]::new()
+    # A name on a line inside a grouped field is a reference, never a header.
+    $pairs=@{'['=']';'<'='>';'('=')';'{'='}'}
+    $closing=[Collections.Generic.Stack[string]]::new()
+    $margin=[int]::MaxValue
+    $entry=$null
+    foreach($line in $Help.Lines){
+        if ($line -isnot [string] -or $line.Length -gt 8192 -or $line -match '[\r\n\x00]'){throw 'Ungueltige Backend-Hilfe.'}
+        $parts=$tokens.Matches($line)
+        $indent=0
+        if ($parts.Count){
+            foreach($space in $line.Substring(0,$parts[0].Index).ToCharArray()){
+                if ($space -eq [char]9){$indent+=8-($indent%8)}else{$indent++}
+            }
+        }
+        $starts=!$closing.Count -and $parts.Count -and $option.IsMatch($parts[0].Value)
+        if (!$entry -or ($starts -and $entry.State -ne 'alias')) {
+            if ($starts){$margin=[Math]::Min($margin,$indent)}
+            $entry=@{
+                Column=$indent; BodyColumn=$null; Raw=[Text.StringBuilder]::new()
+                Flags=[Collections.Generic.List[string]]::new()
+                State=if ($starts){'alias'}else{'tail'}
+                Argument=''; Detail=[Text.StringBuilder]::new(); Count=0; Length=0
+            }
+            $declarations.Add($entry)
+        }
+        [void]$entry.Raw.Append(' ').Append($line)
+        $entry.Count++
+        $entry.Length+=$line.Length+1
+        foreach($part in $parts){
+            $word=$part.Value
+            if ($entry.State -eq 'alias'){
+                if (!$option.IsMatch($word)){throw 'Mehrdeutige Cache-Option.'}
+                $entry.Flags.Add($word)
+                $entry.State='separator'
+                continue
+            }
+            if ($entry.State -eq 'separator'){
+                if ($word -eq ','){$entry.State='alias';continue}
+                $entry.State='tail'
+            }
+            if ($null -eq $entry.BodyColumn){$entry.BodyColumn=$indent}
+            $tail=$line.Substring($part.Index)
+            [void]$entry.Detail.Append(' ').Append($tail)
+            foreach($delimiter in [regex]::Matches($tail,'[\[\]<>(){}]')){
+                $mark=$delimiter.Value
+                # A numeric comparison in prose does not open a metavar.
+                if ($mark -eq '<' -and $tail.Substring($delimiter.Index) -match '^<\s+\d'){continue}
+                if ($pairs.ContainsKey($mark)){$closing.Push($pairs[$mark])}
+                elseif ($closing.Count -and $closing.Peek() -ceq $mark){[void]$closing.Pop()}
+            }
+            break
+        }
+    }
+
+    # Resolve layout before ownership. The leftmost header column anchors
+    # the list. An indented name in prose cannot supply a missing switch.
+    # Compact alias lists can hang above a less indented argument/body.
+    $headers=[Collections.Generic.List[object]]::new()
+    $previous=$null
+    foreach($entry in $declarations){
+        $hanging=$entry.Flags.Count -gt 1 -and $null -ne $entry.BodyColumn -and
+            $entry.BodyColumn -gt $margin -and $entry.BodyColumn -lt $entry.Column
+        $leadingList=!$previous -and $entry.Flags.Count -gt 1
+        $continued=$entry.Column -gt $margin -and !$leadingList -and !$hanging
+        # A reference introducer leaves the boundary ambiguous even at
+        # the margin, e.g. a hard-wrapped sentence without indentation.
+        if ($previous -and $previous.Detail.ToString().TrimEnd() -match '\b(?:see(?:\s+also)?|(?:not|never)\s+support|refer\s+to|for)\s*:?$'){
+            $continued=$true
+        }
+        if ($entry.Flags.Count -and $continued){
+            if (!$previous){throw 'Mehrdeutige Cache-Option.'}
+            [void]$previous.Detail.Append($entry.Raw.ToString())
+            $previous.Count+=$entry.Count
+            $previous.Length+=$entry.Length
+            continue
+        }
+        $headers.Add($entry)
+        $previous=$entry
+    }
+
+    # 2. Index every name by declaration, including unrelated options.
+    # An unparsed reference cannot establish or disambiguate ownership.
+    $owners=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $unclear=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $keys='--cache-ram','--cache-prompt'
+    foreach($entry in $headers){
+        if ($entry.State -eq 'alias'){throw 'Mehrdeutige Cache-Option.'}
+        foreach($flag in $entry.Flags){
+            if (!$owners.ContainsKey($flag)){$owners[$flag]=[Collections.Generic.List[object]]::new()}
+            $owners[$flag].Add($entry)
+            if ($flag -in $keys -and $flag -cnotin $keys){throw 'Mehrdeutige Cache-Option.'}
+        }
+        # Scan the entire non-header field before extracting any argument.
+        # Keep references until even aliases declared later have been indexed.
+        $field=$entry.Detail.ToString().Trim() -replace '\s+',' '
+        if ($field -match '--(?:cache-ram|(?:no-)?cache-prompt)(?![A-Za-z0-9-])'){throw 'Mehrdeutige Cache-Option.'}
+        foreach($reference in [regex]::Matches($field,'(?<![A-Za-z0-9_-])'+$name)){
+            [void]$unclear.Add($reference.Value)
+        }
+        $entry.Text=$field
+        if ($field -match '^(?:N|SIZE|MIB|<[A-Za-z0-9_]+>|\[ *[A-Za-z0-9_]+ *\])(?= |$)'){
+            $entry.Argument=$Matches[0]
+            $entry.Text=$field.Substring($entry.Argument.Length).TrimStart()
+        }
+    }
+    $paired=$owners.ContainsKey('--no-cache-prompt')
+    $blocks=@{}
+    foreach($key in $keys){
+        if (!$owners.ContainsKey($key)){throw "Cache-Option $key nicht belegt. Lokale --help pruefen."}
+        $entry=$owners[$key][0]
+        if ($key -ceq '--cache-prompt' -and $paired -and '--no-cache-prompt' -cnotin $entry.Flags){throw 'Mehrdeutige Cache-Option.'}
+        foreach($flag in $entry.Flags){
+            $opposite=$key -ceq '--cache-prompt' -and $flag -ceq '--no-cache-prompt'
+            if ($owners[$flag].Count -ne 1 -or $unclear.Contains($flag) -or
+                ($flag.StartsWith('--') -and $flag -cne $key -and !$opposite)){throw 'Mehrdeutige Cache-Option.'}
+        }
+        if ($entry.Count -gt 32 -or $entry.Length -gt 8192){throw 'Cache-Hilfetext zu lang fuer sichere Pruefung.'}
+        $blocks[$key]=$entry
+    }
+    $ram=$blocks['--cache-ram'].Text
+    $prompt=$blocks['--cache-prompt'].Text
+    $negative='\b(?:unsupported|ignored|deprecated|unavailable|not|unimplemented|inactive|no effect)\b'
+    if ($prompt -match $negative -or $ram -match $negative){
+        throw 'Widerspruechliche oder inaktive Cache-Option. Lokale --help pruefen.'
+    }
+    # 3. Only validated declarations can establish support.
+    if ($blocks['--cache-prompt'].Argument){throw 'Mehrdeutige Cache-Option.'}
+    $prompt=$prompt -replace '\s*\(env: LLAMA_ARG_CACHE_PROMPT\)$',''
+    if ($paired){
+        # A complementary switch is not an alias for the positive form.
+        if ($prompt -cne 'whether to enable prompt caching (default: enabled)'){throw 'Mehrdeutige Cache-Option.'}
+        $prompt=''
+    }
+    $prompt=$prompt -replace '\s*\(default: (?:enabled|on|true)\)$',''
+    if ($prompt -and $prompt -notmatch '^(?:(?:enabled|supported)(?: for supported models)?|(?:enable|use) (?:the )?prompt cach(?:e|ing)|cache (?:the )?prompt(?: to reduce prompt processing time)?)\.?$'){
+        throw 'Bedeutung von --cache-prompt nicht belegt. Lokale --help pruefen.'
+    }
+    $ram=$ram -replace '\s*\(env: LLAMA_ARG_CACHE_RAM\)$',''
+    # The captured help appends a Markdown annotation. Never follow it.
+    $ram=$ram -replace '\[\(more info\)\]\(https://github\.com/ggml-org/llama\.cpp/pull/[0-9]+\)$',''
+    $argument='(?:N|SIZE|MIB|<N>|<SIZE>|<MIB>)'
+    $unit='(?:(?:set )?(?:the )?(?:max(?:imum)? )?(?:RAM )?(?:prompt )?cache size in )?MiB\b'
+    if ($blocks['--cache-ram'].Argument -notmatch ('^'+$argument+'$') -or $ram -notmatch ('^'+$unit)){throw '--cache-ram mit MiB-Argument nicht belegt. Lokale --help pruefen.'}
+    $notes=$ram.Substring($Matches[0].Length).Trim().TrimEnd('.') -replace '\)\s+\(',','
+    if ($notes -match '^\(([^()]*)\)$'){$notes=$Matches[1]}
+    # A default (even 0) never supplies or duplicates an explicit value clause.
+    $defaultMiB=$null
+    $decisionMiB=$null
+    $explicitZero=$null
+    $limit=$false
+    if ($notes) {
+        foreach($item in ($notes -split '[,;]')){
+            $item=$item.Trim()
+            if ($null -eq $explicitZero -and $item -match '^0\s*(?:=|:|-|to|for|means)?\s*(?:disable[sd]?|off|no cache)$'){
+                $explicitZero='DISABLE_RAM_PROMPT_CACHE'
+            } elseif ($null -eq $defaultMiB -and $item -match '^default\s*[:=]\s*(-?[0-9]+)$'){
+                $defaultMiB=[int]$Matches[1]
+            } elseif ($null -ne $defaultMiB -and $null -eq $decisionMiB -and $item -ceq '0 for decision models'){
+                $decisionMiB=0
+            } elseif (!$limit -and $item -match '^-1\s*[:=-]\s*(?:no limit|unlimited)$'){$limit=$true}
+            else {throw 'Widerspruechliche oder unbekannte --cache-ram-Angabe. Lokale --help pruefen.'}
+        }
+    }
+    if ($MiB -eq 0 -and $explicitZero -cne 'DISABLE_RAM_PROMPT_CACHE'){throw '0 zum Abschalten des RAM-Prompt-Cache nicht belegt. Positiven MiB-Wert waehlen.'}
+    return $identity
+}
+# Historical text diagnostics only. Production authorization never calls this adapter.
+function Assert-LaisCacheDiagnostic($Opt,$Exe) {
+    $Opt.BackendVersion=$null
+    try {
+        if (!$Exe){throw 'llama-server fehlt.'}
+        $v=Get-LaisToolOutput $Exe @('--version')
+        $h=Get-LaisToolOutput $Exe @('--help')
+        $Opt.BackendVersion=Get-LaisCacheSupport $v $h $Opt.CacheRam
+    } catch {
+        throw ('Cache-Unterstuetzung UNKNOWN. Lokale --version und --help pruefen. '+$_.Exception.Message)
+    }
+    Write-Host ("Backend "+$Opt.BackendVersion+" / RAM-Prompt-Cache "+$Opt.CacheRam+" MiB angefordert. KV und OS-Dateicache separat.")
+}
+# Reviewed data shipped with the launcher. No external files or learned identities.
+function Get-LaisBackendCatalog {
+    $data=@"
+{"schema":"lais.backend-capabilities","schemaVersion":1,"catalogRevision":2,"profiles":[{"id":"llama.cpp-win-x64-vulkan-b13642-b580dc116","revision":2,"tag":"b13642","version":"1.2.0-dev","commit":"b580dc116","platform":"windows-x64-vulkan","archive":{"name":"llama-b13642-bin-win-vulkan-x64.zip","bytes":31158122,"sha256":"BC28E0F0D391E16449A807CEA6FF3AB49B036AAAB85C621F5E629D81A30DB3B8"},"ram":{"option":"--cache-ram","unit":"MiB","defaultMiB":8192,"decisionModelDefaultMiB":0,"explicitZero":"DISABLE_RAM_PROMPT_CACHE","negativeOne":"UNLIMITED"},"prompt":{"positive":"--cache-prompt","negative":"--no-cache-prompt","defaultEnabled":true},"components":[
+{"file":"ggml.dll","bytes":78848,"sha256":"59588D24D9772F0C43B77377602B73270195752315DA7179D8C793EAAA370078"},
+{"file":"ggml-base.dll","bytes":892416,"sha256":"EF47A5A08A6B1F8F14C4EF0F559E63BC3C007E15BF5C8D273A14D6C78B3FF680"},
+{"file":"ggml-cpu-alderlake.dll","bytes":1545728,"sha256":"66833E8DCAFE88933139CE9185C68586DAB37EA42FD0675D3E6BCFA16D4A9A1D"},
+{"file":"ggml-cpu-cannonlake.dll","bytes":1783296,"sha256":"1AE0DA0B8119346BE2E69DB241DFD1345BCEA8B6737F79D56BC2D7513A7DCACB"},
+{"file":"ggml-cpu-cascadelake.dll","bytes":1751040,"sha256":"34DCED1497DA0E44D67D3D4C769D3DCF2B73627AE19B9EDE665983B8EFFA3F82"},
+{"file":"ggml-cpu-cooperlake.dll","bytes":1760256,"sha256":"122FE2239AE4F38488EB34A03636909265426A08FBA4BDEE2DD31B68997C6BAC"},
+{"file":"ggml-cpu-haswell.dll","bytes":1554432,"sha256":"0AC6BFEC1E85185B77E8B53568B3DDE8A8B1AFD9AE2A913B9597888803299E1C"},
+{"file":"ggml-cpu-icelake.dll","bytes":1761792,"sha256":"0E9F3C40468988B5376B43078D7B399BB826173BBD6DDC5A658214012B3F05F4"},
+{"file":"ggml-cpu-ivybridge.dll","bytes":1420800,"sha256":"6874326C7A45967916FE66ACD1CB7E7CBD8064A02D0057F4117F34B0297B13DE"},
+{"file":"ggml-cpu-piledriver.dll","bytes":1415680,"sha256":"6BAF0AD565ED8ADFB7182F3BEF75E87B50B5EB5DA7FF7EFD5A90849130CAB395"},
+{"file":"ggml-cpu-sandybridge.dll","bytes":1392128,"sha256":"3D83F593F03DED6BE2224153D98C5EFC03B4ABAD357D3180B8A2E777CB2D87EF"},
+{"file":"ggml-cpu-sapphirerapids.dll","bytes":2040320,"sha256":"E2DAF6D4CB53357326AF660328140969FD5B9F67C779BB2F2F06F29535E9F6F0"},
+{"file":"ggml-cpu-skylakex.dll","bytes":1775104,"sha256":"CC9731A77EE16AF3A0304E8D6791EE6AED29A07C252E59BBB5D60F695AFC34F8"},
+{"file":"ggml-cpu-sse42.dll","bytes":1014272,"sha256":"21B6C5229B2282B06E4E9E6BA5426ECF2FE9EF42E1AFA7AEADD321E73C84EB64"},
+{"file":"ggml-cpu-x64.dll","bytes":1002496,"sha256":"782F4F5B495B69A34F388E26CD6D30130F706C941C86C52DD056FABD283C5247"},
+{"file":"ggml-cpu-zen4.dll","bytes":1771008,"sha256":"19BC45C077B039F52141D403020454B7F0816F75924A5F4EDF384108399D817C"},
+{"file":"ggml-rpc.dll","bytes":253952,"sha256":"37E92DD72109D096E170EFDAE18C324B419DD5D93655E592B1836CBB07360197"},
+{"file":"ggml-rpc-server.exe","bytes":121344,"sha256":"5751D53FEDDCAC7C48F2F3C25EE34FCC372637111C0B586E80D6973A82E260DC"},
+{"file":"ggml-vulkan.dll","bytes":8511488,"sha256":"C65DA71B9C0F4700D9023ECE19DF34BD0763745D21802C29EE4D73BCA6353998"},
+{"file":"libomp.dll","bytes":856064,"sha256":"1E4222F195D84E7355109D778E751DFE3C085E42C947F7FE3D7853181329DD40"},
+{"file":"llama.dll","bytes":4719104,"sha256":"B1A8BC472BB47B55C839A4B7DE537624646BC50DFF882F159CF63E377CFC5CAD"},
+{"file":"llama.exe","bytes":3528704,"sha256":"B88017E1584EEA813BF9174EFC33049EAF01F87E17643C32DDB967BE0C82602A"},
+{"file":"llama-batched-bench.exe","bytes":10240,"sha256":"ABD788967D4435C6A56D9D438C9676195CDAB53A52DAB2F247C6C6BD041300CD"},
+{"file":"llama-batched-bench-impl.dll","bytes":63488,"sha256":"EC8328ED13DDCEE8756686B0AE28379B1EE6F22CF4A97790049042CEEC5916D4"},
+{"file":"llama-bench.exe","bytes":9728,"sha256":"E1D66A89C6FE89694071731708A96730D36F23D2B185DB2C3FEFF5124CB176ED"},
+{"file":"llama-bench-impl.dll","bytes":409088,"sha256":"7AE2B9B23F8E34ECF1F8605749B146EE3F9E49762BB0C60C3D12438A135A4063"},
+{"file":"llama-cli.exe","bytes":9728,"sha256":"994D05A1D42686512E9FE0A24FB49A6BF959E81634C297E42F2C5CA899A41198"},
+{"file":"llama-cli-impl.dll","bytes":3443712,"sha256":"854FE50DBDE7A3D65A2FFED45A03762706986EEE254C302D39E1B94E6FE8E39C"},
+{"file":"llama-common.dll","bytes":8943104,"sha256":"0A8FD937A3ABC2875CD32F322BF2D519CF76E90ABE34B3AD0E0BE2AFCB78C601"},
+{"file":"llama-completion.exe","bytes":10240,"sha256":"69603BAC82D1BAABCC12FE1F579B937299FFB50B1216190BE3AB2A07F81CD648"},
+{"file":"llama-completion-impl.dll","bytes":143360,"sha256":"760EBED4055A2403E711365E3C29BDE6B3F15EA75E768E3D3D65B00CF59939FB"},
+{"file":"llama-connect.exe","bytes":11804160,"sha256":"B3D08D4E2FDC4E27722903BF7716C47B2CAAD6FA9790D211F172ACAF0055A82B"},
+{"file":"llama-fit-params.exe","bytes":10240,"sha256":"3AA0682AAFE342421AC541D78D012F6D6CEBF4AF70EB812C36C200FA2D25A95C"},
+{"file":"llama-fit-params-impl.dll","bytes":49152,"sha256":"6716FB1BDC950429C3890AB190D11ADFDF94CFF1ADA5763B7F2F01D215944BB8"},
+{"file":"llama-gemma3-cli.exe","bytes":27648,"sha256":"C005C2D9535E230AEFE19EF43E3045F31732289FDCDF96E10CDD102474523149"},
+{"file":"llama-gguf-split.exe","bytes":61952,"sha256":"780296736AF3054F0ECB4212DC1248D11DB211875C0A46A40F718D2F535BB38E"},
+{"file":"llama-imatrix.exe","bytes":339456,"sha256":"782D9A07EE8933497C970ADC002835ED2F8B1EF6A38631C4E63F2740340238C3"},
+{"file":"llama-llava-cli.exe","bytes":27648,"sha256":"43C99DB28BB085739614ACBFB4EFF7939530FCA75C9C4D08FB7F519B5E0D1124"},
+{"file":"llama-minicpmv-cli.exe","bytes":27648,"sha256":"C005C2D9535E230AEFE19EF43E3045F31732289FDCDF96E10CDD102474523149"},
+{"file":"llama-mtmd-cli.exe","bytes":99840,"sha256":"E6B0992B29D2C977FA2C7276BA45AC2BD9B799B56F1AD52DDE13B756662F6165"},
+{"file":"llama-mtmd-debug.exe","bytes":57856,"sha256":"4230B78AD43DB6F8719E4C4D81579B0297CF26234E830896991300DE911B95EE"},
+{"file":"llama-perplexity.exe","bytes":10240,"sha256":"141E2DE5FF9E0FBC6F627D26BF3701AACCFA2BC2D45F5D94CBB9861985A529F0"},
+{"file":"llama-perplexity-impl.dll","bytes":199168,"sha256":"FE1AB55F5A31331739A8C7681EED5597F5B96C8145E081F03CA20CD1683A081F"},
+{"file":"llama-quantize.exe","bytes":10240,"sha256":"269D9BBAB002FC8AE64693165925100E4E85F5FAFBCB37E1A0A1F2B0D54C64B3"},
+{"file":"llama-quantize-impl.dll","bytes":175104,"sha256":"3EBD3E54924FA7B5868B812E02C311577435F2254E2D63431D1FF57FF20F9A5E"},
+{"file":"llama-qwen2vl-cli.exe","bytes":27648,"sha256":"43C99DB28BB085739614ACBFB4EFF7939530FCA75C9C4D08FB7F519B5E0D1124"},
+{"file":"llama-results.exe","bytes":48640,"sha256":"85FBBB816B2FCC8AF69DAE41FCD0C4B8CD12E91A790FFB41CF2192DFA59DB2D1"},
+{"file":"llama-server.exe","bytes":10240,"sha256":"07E8DCA5FE8FCFB4EC8E7FE1E9FAB8AC82048529BB9C245FBA236F5700F620B2"},
+{"file":"llama-server-impl.dll","bytes":10680320,"sha256":"9D78B36C33FD67487527DA84ADF3EF684981518261F07A0FDFA49733706E58B8"},
+{"file":"llama-tokenize.exe","bytes":60928,"sha256":"BEE5F07AB32A37D2B610890FBB7837098FA5AB2B857309E5DAFF76C3A1DAA489"},
+{"file":"llama-tts.exe","bytes":50176,"sha256":"AD4AEBB29E0423E6D6F5924882206C00C2D58220CD8E17800F7B3E5FFD3E71FB"},
+{"file":"mtmd.dll","bytes":3515904,"sha256":"F4E557B316E2B97CA3D24EA0FC77659603BB5B68C7E1FE7E764AAC81F297E4E9"}]}]}
+"@
+    $json=$data.Replace([string][char]13,'')+[char]10
+    if ((Get-LaisDigest $json) -cne '81AF929EA843C5DBBF4B11028C054C29141691337421EF56A65739B822BD4646'){throw 'Capability-Katalog: Integritaet fehlt.'}
+    return ConvertFrom-LaisBackendCatalog $json
+}
+
+function Assert-LaisBackendString($Value,$Pattern) {
+    if ($Value -isnot [string] -or $Value -cnotmatch ('\A(?:'+$Pattern+')\z')){throw 'Ungueltige Profilangabe.'}
+}
+
+function ConvertFrom-LaisBackendCatalog([string]$Json) {
+    if (!$Json -or $Json.Length -gt 1048576 -or $Json.TrimStart()[0] -ne '{'){throw 'Ungueltiger Capability-Katalog.'}
+    Assert-LaisUniqueJsonMembers $Json
+    $catalog=ConvertFrom-Json -InputObject $Json
+    Assert-LaisCatalogFields $catalog @('schema','schemaVersion','catalogRevision','profiles') 'backend'
+    Assert-LaisBackendString $catalog.schema 'lais\.backend-capabilities'
+    if (!(Test-LaisNonnegativeInteger $catalog.schemaVersion) -or $catalog.schemaVersion -ne 1 -or
+        !(Test-LaisNonnegativeInteger $catalog.catalogRevision) -or !$catalog.catalogRevision -or
+        $catalog.profiles -isnot [array] -or $catalog.profiles.Count -notin (1..32)){throw 'Unbekannter Capability-Katalog.'}
+    $ids=@{}
+    $tags=@{}
+    $sets=@{}
+    foreach($spec in $catalog.profiles){
+        Assert-LaisCatalogFields $spec @('id','revision','tag','version','commit','platform','archive','ram','prompt','components') 'profile'
+        Assert-LaisBackendString $spec.id '[a-z0-9][a-z0-9_.-]{0,95}'
+        Assert-LaisBackendString $spec.tag 'b[1-9][0-9]{0,8}'
+        Assert-LaisBackendString $spec.version '[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:-dev)?'
+        Assert-LaisBackendString $spec.commit '[0-9a-f]{7,40}'
+        Assert-LaisBackendString $spec.platform 'windows-x64-vulkan'
+        if (!(Test-LaisNonnegativeInteger $spec.revision) -or !$spec.revision -or $ids[$spec.id] -or $tags[$spec.tag]){
+            throw 'Mehrdeutige Profilrevision.'
+        }
+        $ids[$spec.id]=$tags[$spec.tag]=$true
+        if ($null -ne $spec.archive){
+            Assert-LaisCatalogFields $spec.archive @('name','bytes','sha256') 'archive'
+            Assert-LaisBackendString $spec.archive.name ('llama-'+$spec.tag+'-bin-win-vulkan-x64\.zip')
+            Assert-LaisBackendString $spec.archive.sha256 '[0-9A-F]{64}'
+            if (!(Test-LaisNonnegativeInteger $spec.archive.bytes) -or !$spec.archive.bytes){throw 'Archivgroesse fehlt.'}
+        }
+        $ram=$spec.ram
+        Assert-LaisCatalogFields $ram @('option','unit','defaultMiB','decisionModelDefaultMiB','explicitZero','negativeOne') 'ram'
+        Assert-LaisBackendString $ram.option '--cache-ram'
+        Assert-LaisBackendString $ram.unit 'MiB'
+        Assert-LaisBackendString $ram.explicitZero 'DISABLE_RAM_PROMPT_CACHE|UNKNOWN'
+        Assert-LaisBackendString $ram.negativeOne 'UNLIMITED|UNKNOWN'
+        if (!(Test-LaisNonnegativeInteger $ram.defaultMiB) -or
+            ($null -ne $ram.decisionModelDefaultMiB -and !(Test-LaisNonnegativeInteger $ram.decisionModelDefaultMiB))){
+            throw 'Ungueltiger Backend-Standardwert.'
+        }
+        Assert-LaisCatalogFields $spec.prompt @('positive','negative','defaultEnabled') 'prompt'
+        Assert-LaisBackendString $spec.prompt.positive '--cache-prompt'
+        Assert-LaisBackendString $spec.prompt.negative '--no-cache-prompt'
+        if ($spec.prompt.defaultEnabled -isnot [bool]){throw 'Boolescher Schalter erwartet.'}
+        if ($spec.components -isnot [array] -or $spec.components.Count -notin (3..128)){throw 'Komponenten fehlen.'}
+        $files=@{}
+        foreach($file in $spec.components){
+            Assert-LaisCatalogFields $file @('file','bytes','sha256') 'component'
+            Assert-LaisBackendString $file.file '[a-z0-9_][a-z0-9._-]{0,123}\.(?:exe|dll)'
+            Assert-LaisBackendString $file.sha256 '[0-9A-F]{64}'
+            if (!(Test-LaisNonnegativeInteger $file.bytes) -or !$file.bytes -or $files[$file.file] -or
+                $file.file -match '^(con|prn|aux|nul|com[0-9]|lpt[0-9])\.'){throw 'Ungueltige Komponente.'}
+            $files[$file.file]=$file
+        }
+        foreach($name in 'llama-server.exe','llama-server-impl.dll','ggml-vulkan.dll'){
+            if (!$files[$name]){throw "Pflichtkomponente fehlt: $name"}
+        }
+        $key=($spec.components | Sort-Object file | ForEach-Object {$_.file+'='+$_.sha256}) -join ','
+        if ($sets[$key]){throw 'Doppelte Backend-Identitaet.'}
+        $sets[$key]=$true
+    }
+    return $catalog
+}
+
+function Get-LaisBackendFiles($Exe) {
+    if ($Exe -isnot [string] -or $Exe -cnotmatch '\A[A-Za-z]:\\[^:]*\\llama-server\.exe\z' -or
+        [IO.Path]::GetFullPath($Exe) -cne $Exe -or !(Get-LaisPlainItem $Exe)){throw 'Lokaler llama-server.exe fehlt.'}
+    $dir=[IO.Path]::GetDirectoryName($Exe)
+    $files=@{}
+    foreach($path in [IO.Directory]::EnumerateFiles($dir)){
+        if ($path -notmatch '\.(exe|dll)\z'){continue}
+        $name=[IO.Path]::GetFileName($path)
+        if ($files.Count -ge 128 -or $files[$name]){throw 'Mehrdeutiger Backend-Bestand.'}
+        $item=Get-LaisPlainItem $path
+        if (!$item -or $item.PSIsContainer -or $item.Name -cne $name){throw 'Unsichere Backend-Komponente.'}
+        $files[$name]=$item
+    }
+    return $files
+}
+
+function Close-LaisBackend($Binding) {
+    if ($Binding){
+        foreach($handle in $Binding.Handles){$handle.Dispose()}
+        $Binding.Closed=$true
+    }
+}
+
+function Assert-LaisBackendCurrent($Binding,$Exe) {
+    if (!$Binding -or $Binding.Closed -or $Binding.Exe -cne $Exe){throw 'Backend UNKNOWN: Bindung fehlt.'}
+    $now=Get-LaisBackendFiles $Exe
+    if ($now.Count -ne $Binding.Handles.Count){throw 'Backend UNKNOWN: Dateibestand geaendert.'}
+    foreach($handle in $Binding.Handles){
+        $item=$now[[IO.Path]::GetFileName($handle.Name)]
+        if (!$handle.CanRead -or !$item -or $item.FullName -cne $handle.Name -or $item.Length -ne $handle.Length){
+            throw 'Backend UNKNOWN: Komponente geaendert.'
+        }
+    }
+}
+
+function Open-LaisBackend($Exe) {
+    $catalog=Get-LaisBackendCatalog
+    $files=Get-LaisBackendFiles $Exe
+    $matchesBySize=@(foreach($spec in $catalog.profiles){
+        if ($spec.components.Count -ne $files.Count){continue}
+        $ok=$true
+        foreach($f in $spec.components){
+            $item=$files[$f.file]
+            if (!$item -or $item.Name -cne $f.file -or $item.Length -ne $f.bytes){$ok=$false;break}
+        }
+        if ($ok){$spec}
+    })
+    if (!$matchesBySize.Count){throw 'Backend-Version UNKNOWN: kein passender Dateibestand im Capability-Katalog.'}
+    $binding=@{Exe=$Exe;CatalogRevision=$catalog.catalogRevision;Handles=[Collections.Generic.List[IO.FileStream]]::new();Closed=$false}
+    try {
+        $hashes=@{}
+        foreach($item in $files.Values){
+            $stream=[IO.File]::Open($item.FullName,'Open','Read','Read')
+            $binding.Handles.Add($stream)
+            $hashes[$item.Name]=Get-LaisStreamSha256 $stream $item.Length $item.FullName
+        }
+        $hits=@(foreach($spec in $matchesBySize){
+            $ok=$true
+            foreach($f in $spec.components){if ($hashes[$f.file] -cne $f.sha256){$ok=$false;break}}
+            if ($ok){$spec}
+        })
+        if ($hits.Count -ne 1){throw 'Backend-Version UNKNOWN: SHA-256 oder Zuordnung ungueltig.'}
+        $binding.Spec=$hits[0]
+        Assert-LaisBackendCurrent $binding $Exe
+        return $binding
+    } catch { Close-LaisBackend $binding;throw }
+}
+
+function Get-LaisCacheDecision($Spec,$MiB) {
+    if (!(Test-LaisNonnegativeInteger $MiB) -or $MiB -gt 16384){throw 'Ungueltige Cache-Anforderung.'}
+    if (!$Spec -or $Spec.ram.unit -cne 'MiB' -or $Spec.prompt.positive -cne '--cache-prompt' -or
+        ($MiB -eq 0 -and $Spec.ram.explicitZero -cne 'DISABLE_RAM_PROMPT_CACHE')){throw 'Cache-Semantik UNKNOWN.'}
+    return @{MiB=$MiB;Profile=$Spec.id;Revision=$Spec.revision;Version=$Spec.version}
+}
+
+function Assert-LaisCacheSupport($Opt,$Exe) {
+    $Opt.BackendVersion=$null
+    $Opt.CacheDecision=$null
+    Close-LaisBackend $Opt.BackendBinding
+    $Opt.BackendBinding=$null
+    $binding=$null
+    try {
+        $binding=Open-LaisBackend $Exe
+        $decision=Get-LaisCacheDecision $binding.Spec $Opt.CacheRam
+        $Opt.BackendBinding=$binding
+        $Opt.CacheDecision=$decision
+        $Opt.BackendVersion=$decision.Version
+    } catch {
+        Close-LaisBackend $binding
+        throw ('Cache-Unterstuetzung UNKNOWN. Qualifiziertes Backend und LAIS-Katalog pruefen. '+$_.Exception.Message)
+    }
+    Write-Host ("Backend "+$decision.Version+" / "+$binding.Spec.tag+" / Katalog "+$binding.CatalogRevision+" / Profil "+$decision.Profile+" / RAM-Prompt-Cache "+$decision.MiB+" MiB angefordert. KV und OS-Dateicache separat.")
+}
+
+function Get-LaisCacheArguments($MiB) {
+    if (!(Test-LaisNonnegativeInteger $MiB) -or $MiB -gt 16384){throw 'Ungueltige Cache-Anforderung.'}
+    return @('--cache-ram',[string]$MiB,'--cache-prompt')
+}
+
+function Assert-LaisCacheLaunch($Opt,$Exe,[string[]]$Arguments) {
+    Assert-LaisBackendCurrent $Opt.BackendBinding $Exe
+    $decision=Get-LaisCacheDecision $Opt.BackendBinding.Spec $Opt.CacheRam
+    if (!$Opt.CacheDecision -or $decision.Profile -cne $Opt.CacheDecision.Profile -or
+        $decision.MiB -ne $Opt.CacheDecision.MiB -or $decision.Revision -ne $Opt.CacheDecision.Revision -or
+        $decision.Version -cne $Opt.BackendVersion){throw 'Cache-Freigabe UNKNOWN: Anforderung geaendert.'}
+    foreach($key in '--parallel','--cache-ram','--cache-prompt'){
+        if (@($Arguments|Where-Object {$_ -ceq $key}).Count -ne 1){throw 'Cache-Startargument fehlt oder doppelt.'}
+    }
+    if ($Arguments[[array]::IndexOf($Arguments,'--parallel')+1] -cne '1' -or
+        $Arguments[[array]::IndexOf($Arguments,'--cache-ram')+1] -cne [string]$decision.MiB -or
+        '--no-cache-prompt' -in $Arguments){throw 'Widerspruechliche Cache-Startargumente.'}
+}
+
+function Assert-LaisBackendAsset($Asset) {
+    $catalog=Get-LaisBackendCatalog
+    $profiles=@($catalog.profiles|Where-Object {$_.tag -ceq $Asset.Tag})
+    if ($profiles.Count -ne 1 -or !$profiles[0].archive){throw "Backend-Version $($Asset.Tag) UNKNOWN: kein qualifiziertes Paketprofil. Bestand bleibt erhalten."}
+    $archive=$profiles[0].archive
+    $url='https://github.com/ggml-org/llama.cpp/releases/download/'+$profiles[0].tag+'/'+$archive.name
+    if ($Asset.Tag -isnot [string] -or $Asset.Name -isnot [string] -or $Asset.Sha -isnot [string] -or
+        $Asset.Url -isnot [string] -or $Asset.Url -cne $url -or !(Test-LaisNonnegativeInteger $Asset.Bytes) -or
+        $Asset.Name -cne $archive.name -or $Asset.Sha -ine $archive.sha256 -or $Asset.Bytes -ne $archive.bytes){
+        throw "Backend-Paket $($Asset.Tag) UNKNOWN: Profil und Archiv weichen ab."
+    }
+}
+function Assert-LaisConfiguredWindow($Session,$Context,$Reserve) {
+    $owned=Test-LaisSessionOwner $Session @(Get-LaisListeners)
+    if (!$owned){$Session=$null}
+    if ($owned -and $Session.metadata.model.context -and $Context -gt $Session.metadata.model.context) {
+        throw 'Agentenkontext groesser als angeforderter Serverkontext.'
+    }
+    if (!(Test-LaisNonnegativeInteger $Context) -or !(Test-LaisNonnegativeInteger $Reserve) -or !$Reserve){
+        throw 'Agentenkontext oder Ausgabegrenze nicht sicher pruefbar.'
+    }
+    Assert-LaisAgentWindow $Session $Context $Reserve
+}
+function Assert-LaisAgentWindow($Session,$Context,$Reserve) {
+    if (!$Context){Write-Warning 'Agentenkontext unbekannt.';return}
+    if ($Session.startup.context_conflict){throw 'Widerspruechliche Kontextbelege.'}
+    $limit=$Session.startup.memory.n_ctx
+    if ($Context -le $Reserve){throw 'Kein Platz fuer Eingabe und Tools neben der Ausgabereserve.'}
+    if (!(Test-LaisNonnegativeInteger $limit) -or !$limit){
+        Write-Host ("Agent "+$Context+" / Ausgabereserve "+$Reserve+" / Eingabe inkl. Tools max. "+($Context-$Reserve))
+        Write-Warning 'Effektiver Kontext nicht belegt. Lokale Laufzeit und Agentenlimit pruefen.';return}
+    if ($Context -gt $limit){throw "Agentenkontext $Context groesser als beobachteter Serverkontext $limit."}
+    Write-Host ("Kontext "+$limit+" / Agent "+$Context+" / Ausgabereserve "+$Reserve+" / Eingabe inkl. Tools max. "+($Context-$Reserve))
+}
+function Get-LaisProfileReport($Meta,$Observed) {
+    $free=@($Observed.memory.devices | Where-Object {$_.kind -eq 'device' -and $null -ne $_.free_bytes})
+    $status='unverified'
+    $conflicts=@(foreach($name in 'context','kv','cache'){
+        if ($Observed.($name+'_conflict')){$name}
+    })
+    if ($conflicts.Count){$status='conflict'}
+    elseif ($Observed.pressure -or @($free | Where-Object {$_.free_bytes -eq 0}).Count){$status='pressure'}
+    elseif ($Observed.memory.n_ctx -and $Observed.memory.n_ctx -lt $Meta.model.context){$status='context_shortfall'}
+    $alloc=@(foreach($row in $Observed.allocations){if($row){[ordered]@{device=$row.device;buffer=$row.buffer;mib=$row.mib}}})
+    [ordered]@{schema=1;requested_context=$Meta.model.context;effective_context=$Observed.memory.n_ctx;
+        requested_kv=$Meta.model.kv;effective_kv=$Observed.kv;cache_ram_mib=$Meta.model.cache_ram_mib;
+        effective_cache_mib=$Observed.cache_mib;conflicts=$conflicts;capacity=$status;backend=$Meta.backend_version;
+        model_id=$Meta.model.catalog_id;bundle_hash=$Meta.model.manifest_sha256;selected=$Meta.selected_devices;
+        observed_devices=$Observed.actual_devices;memory=$Observed.memory;allocations=$alloc;
+        cpu_fallback=$(if($Observed.cpu_buffer_fallback.Count){$true}else{$null});profile_sha256=$Meta.profile_sha256}
+}
+function Get-LaisCacheMeasurement($Name,$Json,$Elapsed) {
+    $row=[ordered]@{scenario=$Name;wall_s=$Elapsed;evaluated_tokens=$null;reused_tokens=$null;prefill_ms=$null;
+        decode_ms=$null;ttft_ms=$null;evictions=$null;summary_ms=$null;summary_tokens=$null;reread_files=$null;reread_bytes=$null;
+        ui_ratio=$null;operator_wait_ms=$null;interruptions=$null;continuations=$null;devices=$null}
+    if ($Name -notin @('cold_start','same_prompt','append','changed_prefix','compaction_resume')){throw 'Cache-Szenario unbekannt.'}
+    if ($Json -isnot [string] -or $Json.Length -gt 262144 -or $Json -notmatch '^\s*\{'){return $row}
+    try {
+        Assert-LaisUniqueJsonMembers $Json
+        $reply=ConvertFrom-Json $Json
+        $t=$reply.timings
+        if ($t -isnot [System.Management.Automation.PSCustomObject]){return $row}
+        if (Test-LaisNonnegativeInteger $t.prompt_n){$row.evaluated_tokens=$t.prompt_n}
+        if (Test-LaisNonnegativeInteger $t.cache_n){$row.reused_tokens=$t.cache_n}
+        foreach($key in 'prompt_ms','predicted_ms'){
+            $v=$t.$key
+            if (((Test-LaisNonnegativeInteger $v) -or $v -is [double] -or $v -is [decimal]) -and $v -ge 0 -and $v -lt 86400000){
+                if ($key -eq 'prompt_ms'){$row.prefill_ms=$v}else{$row.decode_ms=$v}
+            }
+        }
+    } catch { }
+    return $row
+}
+function Invoke-LaisCacheSequence($Result) {
+    $prefix='Synthetic local cache probe. Repeat only OK. '+('alpha beta gamma '*32)
+    $cases=[ordered]@{cold_start=$prefix;same_prompt=$prefix;append=($prefix+' delta');changed_prefix=('new '+$prefix);
+        compaction_resume='Synthetic summary: alpha. Resume and repeat only OK.'}
+    $Result.schema=2
+    $Result.clock='UTC run boundaries; Stopwatch request to full HTTP response, seconds. Backend milliseconds.'
+    $Result.scenarios=@()
+    if (!$Result.profile){$Result.profile=Get-LaisProfileReport $Result.server_session $Result.startup_observation}
+    $Result.peak_memory=$null
+    $Result.fixture='cache/v1; synthetic summary, no agent compaction'
+    $i=0
+    foreach($name in $cases.Keys) {
+        $i++
+        Write-Host ("Cache "+$i+"/5 "+$name)
+        $req=@{model=$AliasName;messages=@(@{role='user';content=$cases[$name]});stream=$false;temperature=0;max_tokens=16}
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        $res=Invoke-LaisHttp '/v1/chat/completions' 'POST' $req 120 '' $true
+        $timer.Stop()
+        if ($res.Status -ne 200 -or !$res.Json.choices -or $res.Json.choices[0].finish_reason -ne 'stop'){throw 'Cache-Probe unvollstaendig.'}
+        $row=Get-LaisCacheMeasurement $name $res.Telemetry $timer.Elapsed.TotalSeconds
+        $row.devices=$Result.profile.memory.devices
+        $row.memory_source='load snapshot only'
+        $Result.scenarios+=$row
+    }
+    $Result.accepted=$true
+    Write-Host '5 Antworten abgeschlossen. Fehlende Messwerte unbekannt, keine Kapazitaetszusage.'
+}
+
 function Get-LaisServerArgs($Opt,[string]$Devices,[string]$Root,$Source=$null) {
     if ($null -eq $Source) { $Source = Resolve-LaisModelSource $Opt $Root }
     $m = $Source.Model
@@ -2527,7 +3809,7 @@ function Get-LaisServerArgs($Opt,[string]$Devices,[string]$Root,$Source=$null) {
     $a += @('--no-mmproj','--alias',$AliasName,'--host','127.0.0.1','--port','8080',
             '--device',$Devices,'--split-mode','layer','--fit','on','--fit-target','1024',
             '--ctx-size',[string]$Opt.Context,'--parallel','1','-b','1024','-ub','256',
-            '--jinja','--cache-ram','1024','--cache-prompt','--temp',$(if ($Opt.Temp -ne '') {$Opt.Temp} else {$m.Temp}),
+            '--jinja') + @(Get-LaisCacheArguments $Opt.CacheRam) + @('--temp',$(if ($Opt.Temp -ne '') {$Opt.Temp} else {$m.Temp}),
             '--top-k',$(if ($Opt.TopK -ne '') {$Opt.TopK} else {'20'}),
             '--top-p',$(if ($Opt.TopP -ne '') {$Opt.TopP} else {'0.95'}),
             '--min-p',$(if ($Opt.MinP -ne '') {$Opt.MinP} else {'0'}),'--repeat-penalty','1.0',
@@ -2569,6 +3851,7 @@ function Invoke-LaisServerCore($Opt,[string]$Root) {
 
     $exe = Find-LaisServer $Root
     if ($Opt.Plan -and $Opt.Command -eq 'start') {
+        Write-Host 'Cache-RAM: MiB, 0 nur bei belegter Abschaltung. Backend-Faehigkeit und Kapazitaet ungeprueft.'
         $source=Resolve-LaisModelSource $Opt $Root
         $device=if($Opt.Devices){$Opt.Devices}else{'PROFIL-GPU-UNGEPRUEFT'}
         $args=@(Get-LaisServerArgs $Opt $device $Root $source)
@@ -2580,6 +3863,7 @@ function Invoke-LaisServerCore($Opt,[string]$Root) {
         Write-Host 'Vorschau: GPU/Hashes nicht frisch geprueft, kein Prozess, Transfer, Download oder NAS-Zugriff.'
         return
     }
+    if (!$exe -and $Opt.Command -eq 'start'){ Assert-LaisCacheSupport $Opt $exe }
     if (!$exe) { throw "llama-server.exe fehlt unter $Root\llama-vulkan. Bitte lais setup aufrufen." }
     Push-Location -LiteralPath ([IO.Path]::GetDirectoryName($exe))
     try {
@@ -2588,6 +3872,8 @@ function Invoke-LaisServerCore($Opt,[string]$Root) {
             $script:ExitCode = $LASTEXITCODE
             return
         }
+        Assert-LaisCacheSupport $Opt $exe
+        Assert-LaisBackendCurrent $Opt.BackendBinding $exe
         $old = $ErrorActionPreference
         $probeLoadMode = [Environment]::GetEnvironmentVariable('LLAMA_ARG_LOAD_MODE')
         try {
@@ -2612,7 +3898,7 @@ function Invoke-LaisServerCore($Opt,[string]$Root) {
                     $roots=Get-LaisStorageRoots $Root $cfg
                     $entry=$Opt.ManagedEntry
                     $usage=Get-LaisUsage $Root ([DateTime]::UtcNow) $cfg.UsageWindowDays
-                    $hot=Get-LaisBundleState $entry $roots[1] $false
+                    $hot=Get-LaisBundleState $entry $roots[1] $false -Tier 1
                     if ($usage.ContainsKey($entry.Id) -and $usage[$entry.Id].Count -ge $cfg.PromoteCount -and $hot.State -eq 'Incomplete') {
                         $need=[decimal]0
                         foreach($r in $entry.Manifest) { if ($r.Name -in $hot.Missing) { $need+=[decimal]$r.Bytes } }
@@ -2649,14 +3935,15 @@ function Invoke-LaisServerCore($Opt,[string]$Root) {
         if ($Opt.Verbose) { Write-Warning 'Debug-Log kann Prompts und lokale Pfade enthalten. Nur fuer Diagnose; Synchronisierung und Loggroesse beachten.' }
         Write-Host "Server  $Api  /  Beenden mit Strg+C"
         Assert-LaisPortFree
+        Assert-LaisCacheLaunch $Opt $exe $serverArgs
         Invoke-LaisLoggedServer $exe $serverArgs $Opt $Root $cards $devices $source
         if ($script:ExitCode -ne 0 -and !$Opt.Download -and !$source.Local) {
             Write-Host 'HF-Cache konnte ggf. nicht aufgeloest werden. Cache pruefen, GGUFs unter models bereitstellen oder --download ausdruecklich waehlen.'
         }
-    } finally { Pop-Location }
+    } finally { Close-LaisBackend $Opt.BackendBinding; Pop-Location }
 }
 
-function Get-LaisProjectConfig([int]$Context) {
+function Get-LaisProjectConfig([int]$Context,[bool]$Legacy=$false) {
     $json = @'
 {
   "model": "blade/blade-coder",
@@ -2702,11 +3989,16 @@ function Get-LaisProjectConfig([int]$Context) {
   ]
 }
 '@
-    $output = [Math]::Min(8192,[Math]::Floor($Context/4))
+    $output = Get-LaisOutputReserve 'opencode' $Context $Legacy
     return $json.Replace('CONTEXT_VALUE',[string]$Context).Replace('"output": 8192',('"output": '+[string]$output))
 }
 
 function Invoke-LaisProject($Opt,[string]$Root) {
+    if ($Opt.Command -eq 'init' -and $Opt.Agent -in @('crush','opencode')) {
+        $reserve=Get-LaisOutputReserve $Opt.Agent $Opt.Context
+        Write-Host ("Ausgabereserve "+$reserve+" Tokens. Eingabe inkl. Tools max. "+($Opt.Context-$reserve)+". Effektives Limit am Server vor Nutzung pruefen.")
+        if ($Opt.Context -le $reserve){throw 'Kontext muss groesser als die Ausgabereserve sein.'}
+    }
     if ($Opt.Command -eq 'init' -and $Opt.Agent -ne 'opencode') {
         Invoke-LaisAgentInit $Opt
         return
@@ -2724,7 +4016,8 @@ function Invoke-LaisProject($Opt,[string]$Root) {
         try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
         return
     }
-    $agent = Get-LaisAgent $Opt.Agent $Root
+    $cap=Get-LaisAgentPreflight $Opt $Root
+    $agent = Get-LaisAgent $Opt.Agent $Root $cap
     $launch = Get-LaisAgentLaunch $Opt.Agent
     Write-Host "Projekt $ProjectDir / Agent $($Opt.Agent) / $Api"
     Write-Host "EXE: $($agent.Exe) / Quelle: $($agent.Source)"
@@ -2796,13 +4089,13 @@ function Test-LaisApi {
 }
 
 function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$CatalogOverride=$null) {
-    $o = @{Command=''; Mode='dual'; Context=32768; Tools=''; Devices=''; Model='';
+    $o = @{Command=''; Mode='dual'; Context=32768; CacheRam=1024; Tools=''; Devices=''; Model='';
         Kv=''; Temp=''; TopK=''; TopP=''; MinP=''; Reasoning=''; Cache=''; BenchKind=''; LoadMode=''; UpdateKind=''; UpdateCheck=$false; Agent='opencode'; PolicyMode=''; PolicyTier=''; PolicyTiers=''; SyncTarget=''; Plan=$false; Apply=$false; Recover=$false; Reclaim=$false; IncludeCold=$false; SubCommand=''; AliasAction=''; AliasTarget=''; AliasName=''; PolicyTarget=''; RegisterId=''; RegisterFiles=@()}
     $pos = @()
     $flags = @()
     $values = @{'--tools'='Tools';'--devices'='Devices';'--model'='Model';'--ctx'='ContextValue';
         '--kv'='Kv';'--temp'='Temp';'--top-k'='TopK';'--top-p'='TopP';'--min-p'='MinP';
-        '--reasoning'='Reasoning';'--cache'='Cache';'--load-mode'='LoadMode';'--agent'='Agent';'--mode'='PolicyMode';'--tiers'='PolicyTiers';'--tier'='PolicyTier';'--pull'='SyncTarget';'--archive'='SyncTarget';'--promote'='SyncTarget';'--backend'='RegisterBackend';'--aliases'='RegisterAliases';'--warm-root'='WarmRoot';'--cold-root'='ColdRoot'}
+        '--reasoning'='Reasoning';'--cache-ram'='CacheRamValue';'--reference'='Reference';'--work'='Work';'--cache'='Cache';'--load-mode'='LoadMode';'--agent'='Agent';'--mode'='PolicyMode';'--tiers'='PolicyTiers';'--tier'='PolicyTier';'--pull'='SyncTarget';'--archive'='SyncTarget';'--promote'='SyncTarget';'--demote'='SyncTarget';'--backend'='RegisterBackend';'--aliases'='RegisterAliases';'--warm-root'='WarmRoot';'--cold-root'='ColdRoot'}
     $seen = @{}
     for ($i=0; $i -lt $Words.Count; $i++) {
         $word = $Words[$i].ToLowerInvariant()
@@ -2810,7 +4103,7 @@ function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$C
             $key = $values[$word]
             $i++
             if ($seen[$word] -or $i -ge $Words.Count -or $Words[$i] -like '--*') { throw "Fehlender oder doppelter Wert fuer $word." }
-            if ($word -in @('--pull','--archive','--promote')) {
+            if ($word -in @('--pull','--archive','--promote','--demote')) {
                 if ($o.SyncAction) { throw 'Nur eine Sync-Aktion.' }
                 $o.SyncAction=$word.Substring(2)
             }
@@ -2830,13 +4123,13 @@ function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$C
         } else { $pos += $Words[$i] }
     }
     if ($pos.Count -gt 0) { $o.Command = $pos[0].ToLowerInvariant() }
-    if ($o.Command -notin @('','help','setup','update','status','devices','start','test','selftest','agent','agents','chat','init','models','doctor','bench','model','storage','sync')) { throw 'Unbekannter Befehl. Siehe lais help.' }
+    if ($o.Command -notin @('','help','setup','update','status','devices','start','test','selftest','agent','agents','chat','init','models','doctor','bench','model','storage','sync','capabilities')) { throw 'Unbekannter Befehl. Siehe lais help.' }
     if ($pos.Count -ge 2) {
         if ($o.Command -eq 'setup' -and !$o.Tools) { $o.Tools = $pos[1] }
         elseif ($o.Command -in @('start','doctor') -and $Profiles.ContainsKey($pos[1])) { $o.Mode = $pos[1].ToLowerInvariant() }
         elseif ($o.Command -eq 'update' -and $pos[1] -in @('llama','opencode','apogee','crush')) { $o.UpdateKind = $pos[1].ToLowerInvariant() }
         elseif ($o.Command -in @('agent','init') -and $pos[1] -in @(Get-LaisAgentIds) -and !$seen['--agent']) { $o.Agent = $pos[1].ToLowerInvariant() }
-        elseif ($o.Command -eq 'bench' -and $pos[1] -in @('api','coding')) { $o.BenchKind = $pos[1].ToLowerInvariant() }
+        elseif ($o.Command -eq 'bench' -and $pos[1] -in @('api','coding','fixtures','cache')) { $o.BenchKind = $pos[1].ToLowerInvariant() }
         elseif ($o.Command -eq 'model') { $o.SubCommand = $pos[1].ToLowerInvariant() }
         elseif ($o.Command -eq 'storage') { $o.SubCommand = $pos[1].ToLowerInvariant() }
         elseif ($o.Command -eq 'sync') { }
@@ -2859,6 +4152,17 @@ function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$C
                 if (($o.AliasAction -eq 'add' -and $pos.Count -gt 5) -or
                     ($o.AliasAction -eq 'remove' -and $pos.Count -gt 4)) { throw 'Zu viele model alias-Argumente.' }
             }
+            {$_ -in @('unregister','rename')} {
+                $o.Lifecycle=$true
+                $o.NewId=''
+                $count=if ($_ -eq 'rename'){4}else{3}
+                if ($pos.Count -ne $count -or !(Test-LaisCatalogAlias $pos[2])) { throw 'ID/Alias und ggf. NEWID erforderlich.' }
+                $o.PolicyTarget=$pos[2].ToLowerInvariant()
+                if ($count -eq 4) {
+                    $o.NewId=$pos[3].ToLowerInvariant()
+                    if (!(Test-LaisCatalogId $o.NewId) -or $o.NewId -in @('count','keys','values',$o.PolicyTarget)) { throw 'Neue ID ungueltig.' }
+                }
+            }
             'register' { }
             default { throw 'Unbekanntes model-Subkommando.' }
         }
@@ -2870,14 +4174,15 @@ function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$C
         } elseif ($pos.Count -gt 2) { throw 'Zu viele storage-Argumente.' }
     }
     if ($o.Command -eq 'sync' -and $pos.Count -gt 1) { throw 'Zu viele sync-Argumente.' }
-    if ($seen['--agent'] -and ($o.Command -ne 'bench' -or $o.BenchKind -ne 'coding')) { throw '--agent nur fuer bench coding; sonst den Agentennamen als Argument angeben.' }
+    if ($seen['--agent'] -and $o.Command -ne 'capabilities' -and ($o.Command -ne 'bench' -or $o.BenchKind -ne 'coding')) { throw '--agent nur fuer bench coding; sonst den Agentennamen als Argument angeben.' }
     if ($o.Agent -notin @(Get-LaisAgentIds)) { throw 'Agent: opencode, apogee oder crush.' }
     $o.Agent = $o.Agent.ToLowerInvariant()
     foreach ($key in $seen.Keys) {
-        if ($key -in @('--devices','--model','--kv','--temp','--top-k','--top-p','--min-p','--reasoning','--load-mode') -and $o.Command -notin @('start','doctor')) { throw "Ungueltige Option $key fuer $($o.Command)." }
+        if ($key -in @('--cache-ram','--devices','--model','--kv','--temp','--top-k','--top-p','--min-p','--reasoning','--load-mode') -and $o.Command -notin @('start','doctor')) { throw "Ungueltige Option $key fuer $($o.Command)." }
         if ($key -eq '--ctx' -and $o.Command -notin @('start','doctor','init')) { throw "Ungueltige Option $key." }
+        if ($key -in @('--work','--reference') -and $o.BenchKind -ne 'fixtures'){throw 'Nur bench fixtures.'}
         if ($key -eq '--cache' -and $o.Command -ne 'bench') { throw ' --cache nur fuer bench.' }
-        if ($key -in @('--pull','--archive','--promote') -and $o.Command -ne 'sync') { throw '--pull nur fuer sync.' }
+        if ($key -in @('--pull','--archive','--promote','--demote') -and $o.Command -ne 'sync') { throw '--pull nur fuer sync.' }
 
         if ($key -in @('--mode','--tiers') -and !($o.Command -eq 'model' -and $o.SubCommand -eq 'policy')) { throw '--mode/--tiers nur fuer model policy.' }
         if ($key -eq '--tier' -and !(($o.Command -eq 'model' -and $o.SubCommand -in @('policy','register','adopt','verify')) -or $o.Command -in @('start','doctor') -or ($o.Command -eq 'storage' -and $o.SubCommand -in @('observe','reclaim')))) { throw '--tier nur fuer model policy/register/adopt/verify oder start/doctor.' }
@@ -2886,9 +4191,11 @@ function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$C
     }
     if ($o.Devices -and $o.Devices -cnotmatch '^Vulkan[0-9]+(,Vulkan[0-9]+)*$') { throw 'Beispiel: --devices Vulkan1:Vulkan0.' }
     foreach ($flag in $flags) {
-        if ($flag -eq '--plan' -and $o.Command -in @('setup','start','init','update','agent','chat','storage','sync','model')) { $o.Plan=$true }
-        elseif ($flag -eq '--apply' -and ($o.Command -eq 'sync' -or ($o.Command -eq 'storage' -and $o.SubCommand -in @('maintain','cold-adopt','observe','reclaim')))) { $o.Apply=$true }
-        elseif ($flag -eq '--recover' -and ($o.Command -eq 'sync' -or ($o.Command -eq 'storage' -and $o.SubCommand -eq 'reclaim'))) { $o.Recover=$true }
+        if ($o.Command -eq 'capabilities' -and $flag -in @('--json','--plan')){$o[$flag.Substring(2)]=$true}
+        elseif ($o.BenchKind -eq 'fixtures' -and $flag -in @('--prepare','--apply','--plan')) { $o[$flag.Substring(2)]=$true }
+        elseif ($flag -eq '--plan' -and $o.Command -in @('setup','start','init','update','agent','chat','storage','sync','model')) { $o.Plan=$true }
+        elseif ($flag -eq '--apply' -and ($o.Lifecycle -or $o.Command -eq 'sync' -or ($o.Command -eq 'storage' -and $o.SubCommand -in @('maintain','cold-adopt','observe','reclaim')))) { $o.Apply=$true }
+        elseif ($flag -eq '--recover' -and ($o.Lifecycle -or $o.Command -eq 'sync' -or ($o.Command -eq 'storage' -and $o.SubCommand -eq 'reclaim'))) { $o.Recover=$true }
         elseif ($flag -eq '--reclaim' -and $o.Command -eq 'storage' -and $o.SubCommand -eq 'maintain') { $o.Reclaim=$true }
         elseif ($flag -eq '--include-cold' -and $o.Command -eq 'storage' -and $o.SubCommand -eq 'maintain') { $o.IncludeCold=$true }
         elseif ($flag -eq '--check' -and $o.Command -eq 'update') { $o.UpdateCheck=$true }
@@ -2899,7 +4206,9 @@ function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$C
         elseif ($o.Command -in @('start','doctor') -and $flag -in @('--q8','--xhigh','--mtp','--offline','--local','--download','--verbose')) { $o[$flag.Substring(2)]=$true }
         else { throw "Ungueltige Option $flag. Siehe lais help." }
     }
-    if ($o.Plan -and $o.Command -eq 'model' -and $o.SubCommand -notin @('register','adopt')) { throw '--plan ist bei model nur fuer register/adopt implementiert.' }
+    if (($o.Lifecycle -or $o.SyncAction -eq 'demote') -and !$o.Plan -and !$o.Apply) { throw '--plan oder --apply erforderlich.' }
+    if ($o.SyncAction -eq 'demote' -and !(Test-LaisCatalogAlias $o.SyncTarget)) { throw 'ID/Alias erforderlich.' }
+    if ($o.Plan -and !$o.Lifecycle -and $o.Command -eq 'model' -and $o.SubCommand -notin @('register','adopt')) { throw '--plan ist bei model nur fuer register/adopt implementiert.' }
     if ($o.Plan -and $o.Apply) { throw '--plan und --apply nicht kombinieren.' }
     if ($o.Recover -and !$o.Apply) { throw '--recover erfordert --apply.' }
     if ($o.IncludeCold -and !$o.Reclaim) { throw '--include-cold erfordert --reclaim.' }
@@ -2910,6 +4219,10 @@ function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$C
     }
     if ($seen['--load-mode'] -and $o.LoadMode -notin @('auto','none')) { throw 'Lademodus: auto oder none.' }
     $o.LoadMode = $o.LoadMode.ToLowerInvariant()
+    if ($seen['--cache-ram']){
+        if ($o.CacheRamValue -cnotmatch '\A(?:0|[1-9][0-9]{0,4})\z' -or [int]$o.CacheRamValue -gt 16384){throw '--cache-ram 0..16384 MiB, ganze Dezimalzahl.'}
+        $o.CacheRam=[int]$o.CacheRamValue
+    }
     if ($o.ContextValue) {
         if ($seen['--64k']) { throw '--64k und --ctx nicht kombinieren.' }
         $o.Context = [int](Convert-LaisNumber $o.ContextValue 1024 262144 $true)
@@ -2942,6 +4255,13 @@ function Read-LaisOptions([string[]]$Words,[bool]$UseConfiguredCatalog=$false,$C
     }
     if ($o.HfCache -and ($o.Local -or $o.Download)) { throw '--hf-cache ist mit --local oder --download unvereinbar.' }
     if ($o.Download -and ($o.Offline -or $o.Local)) { throw '--download ist mit --offline oder --local unvereinbar.' }
+    if ($o.Command -eq 'capabilities' -and !$seen['--agent']){$o.Agent=$null}
+    if ($o.BenchKind -eq 'fixtures') {
+        if ($seen['--cache'] -or (($o.Reference -or $o.Work -or $o.Prepare -or $o.Plan -or $o.Apply) -and
+            (!$o.Reference -or !$o.Work -or (!$o.Plan -and !$o.Apply)))) { throw 'bench fixtures [--reference PATH --work PATH [--prepare] --plan|--apply]' }
+        return $o
+    }
+    if ($o.BenchKind -eq 'cache' -and $o.Cache -ne 'cold'){throw 'bench cache --cache cold erfordert frische Sitzung.'}
     if ($o.Command -eq 'bench' -and (!$o.BenchKind -or $o.Cache -notin @('cold','warm','unknown'))) {
         throw 'bench api|coding --cache cold|warm|unknown erforderlich.'
     }
@@ -2963,7 +4283,7 @@ function Assert-LaisPortFree {
     if ($listeners.Count) { throw 'Port 8080 ist bereits belegt. Kein zweiter Serverstart.' }
 }
 
-function Invoke-LaisHttp([string]$Path,[string]$Method,$Body,[int]$Timeout,[string]$Origin='') {
+function Invoke-LaisHttp([string]$Path,[string]$Method,$Body,[int]$Timeout,[string]$Origin='',[bool]$Measure=$false) {
     # Never use a system proxy or follow a redirect; endpoints are fixed by LAIS.
     $req = [Net.HttpWebRequest][Net.WebRequest]::Create('http://127.0.0.1:8080'+$Path)
     $req.Proxy = $null
@@ -3001,7 +4321,7 @@ function Invoke-LaisHttp([string]$Path,[string]$Method,$Body,[int]$Timeout,[stri
         if ($status -ge 200 -and $status -lt 300 -and $text) {
             try { $json = ConvertFrom-Json -InputObject $text } catch { }
         }
-        return [pscustomobject]@{Status=$status; Cors=$cors; Json=$json}
+        return [pscustomobject]@{Status=$status; Cors=$cors; Json=$json;Telemetry=$(if($Measure){$text})}
     } finally { if ($resp) { $resp.Dispose() } }
 }
 
@@ -3055,15 +4375,15 @@ function Test-LaisNonnegativeInteger($Value) {
 }
 
 function Convert-LaisLoadedMemory($Event) {
-    if ($Event.event -cne 'status_change' -or $Event.data.status -cne 'loaded' -or
+    if ($Event.event -isnot [string] -or $Event.data.status -isnot [string] -or $Event.model -isnot [string] -or $Event.event -cne 'status_change' -or $Event.data.status -cne 'loaded' -or
         $Event.model -cne $AliasName -or !$Event.data.memory) { return }
     $m = $Event.data.memory
-    if (!(Test-LaisNonnegativeInteger $m.n_ctx) -or $m.n_ctx -lt 1 -or !$m.devices) { return }
+    if (!(Test-LaisNonnegativeInteger $m.n_ctx) -or $m.n_ctx -lt 1 -or $m.devices -isnot [array] -or !$m.devices) { return }
     $devices = @()
     $names = @{}
     foreach ($d in @($m.devices)) {
         if ($d.name -isnot [string] -or [string]::IsNullOrWhiteSpace($d.name) -or $d.name.Length -gt 100 -or
-            $d.kind -notin @('device','host') -or $names.ContainsKey($d.name) -or
+            $d.kind -isnot [string] -or $d.kind -notin @('device','host') -or $names.ContainsKey($d.name) -or
             !(Test-LaisNonnegativeInteger $d.model) -or !(Test-LaisNonnegativeInteger $d.context) -or
             !(Test-LaisNonnegativeInteger $d.compute)) { return }
         $names[$d.name] = $true
@@ -3085,7 +4405,7 @@ function Test-LaisLoadModeEvidence([string]$Line) {
 }
 
 function Get-LaisStartupObservation([string[]]$Lines) {
-    $data = [ordered]@{model_loaded=$false; native_load_begin_s=$null; native_model_loaded_s=$null;
+    $data = [ordered]@{kv=$null;cache_mib=$null;kv_conflict=$false;cache_conflict=$false;context_conflict=$false;pressure=$false;model_loaded=$false; native_load_begin_s=$null; native_model_loaded_s=$null;
         native_model_load_duration_s=$null; native_listening_s=$null; native_warmup_observed=$null;
         memory=$null; offload_reports=@(); allocations=@(); fit_forecast=@(); security_warning=$null;
         fit_completed=$false; actual_devices=@(); cpu_buffer_fallback=@(); load_mode_evidence=@()}
@@ -3111,10 +4431,14 @@ function Get-LaisStartupObservation([string[]]$Lines) {
         if ($pending.Length -gt 65536) { $pending = ''; $pendingLines = 0 }
         if ($pendingLines -gt 0 -and $pending.StartsWith('{') -and $pending.EndsWith('}')) {
             try {
+                Assert-LaisUniqueJsonMembers $pending
                 $evt = ConvertFrom-Json -InputObject $pending -ErrorAction Stop
                 $mem = Convert-LaisLoadedMemory $evt
                 # A loaded event is accepted only after the actual model-loaded record.
-                if ($data.model_loaded -and $mem) { $data.memory = $mem }
+                if ($data.model_loaded -and $mem) {
+                    if ($data.memory -and $data.memory.n_ctx -ne $mem.n_ctx){$data.context_conflict=$true}
+                    $data.memory=if(!$data.context_conflict){$mem}
+                }
                 $pending = ''; $pendingLines = 0
             } catch { }
         }
@@ -3128,6 +4452,19 @@ function Get-LaisStartupObservation([string[]]$Lines) {
         }
         if ($line -match '(?i)warming up the model with an empty run') { $data.native_warmup_observed = $true }
         if ($line -match '(?i)server_setup:\s+security: no API key is set and CORS allows all origins') { $data.security_warning = $line }
+        if ($line -match '(?i)out of memory|allocation failed'){$data.pressure=$true}
+        if (!$fit) {
+            if ($plain -match '(?i)\bllama_kv_cache:\s*.*?\bK\s*\((f16|q8_0|q4_0)\).*?\bV\s*\((f16|q8_0|q4_0)\)'){
+                $k=$Matches[1].ToLowerInvariant();$v=$Matches[2].ToLowerInvariant()
+                if ($data.kv -and ($data.kv.k -cne $k -or $data.kv.v -cne $v)){$data.kv_conflict=$true}
+                if ($data.kv_conflict){$data.kv=$null}else{$data.kv=@{k=$k;v=$v}}
+            }
+            if ($plain -match '(?i)\bprompt cache.*?(?:limit|size)\s*[:=]\s*([0-9]{1,6})\s*MiB\b'){
+                $value=[int]$Matches[1]
+                if ($null -ne $data.cache_mib -and $data.cache_mib -ne $value){$data.cache_conflict=$true}
+                $data.cache_mib=if(!$data.cache_conflict){$value}
+            }
+        }
         if (!$fit -and !$data.model_loaded) {
             if (Test-LaisLoadModeEvidence $line) { $data.load_mode_evidence += $line }
             if ($line -match '(?i)llama_prepare_model_devices:\s+using device\s+(Vulkan\d+)\b') {
@@ -3223,6 +4560,7 @@ function Get-LaisModelEvidence($Opt,[string]$Root,$Source=$null) {
         source_reason=$Source.Reason; cache_state=$Source.CacheState; files=$Source.Files;
 
         missing=$Source.Missing; empty=$Source.Invalid; mtp=[bool]$Opt.Mtp; context=$Opt.Context; kv=$Opt.Kv;
+        cache_ram_mib=$Opt.CacheRam;manifest_sha256=$(if($Opt.ManagedEntry.Manifest){Get-LaisBundleFingerprint $Opt.ManagedEntry}else{$null})
         catalog_id=$Source.CatalogId; tier=$Source.Tier; verification=$Source.Verification}
 }
 
@@ -3256,7 +4594,7 @@ function Add-LaisStartupRecord($Capture,[string]$Line) {
     elseif ($native) { $Capture.Pending = 0 }
     elseif ($continuation) { $Capture.Pending-- }
     $keep = $event -or $continuation -or (Test-LaisListeningLine $Line) -or (Test-LaisLoadModeEvidence $Line) -or
-        $Line -match '(?i)\bsrv\s+(?:load_model:\s+loading model|server_run_i:\s+model loaded)|^model loaded$|common_params_fit_impl:|common_fit_a:|common_fit_params:|warming up the model with an empty run|server_setup:\s+security:|llama_prepare_model_devices:\s+using device|load_tensors:\s+offloaded|buffer size\s*=|done_getting_tensors:.*using CPU instead'
+        $Line -match '(?i)\bsrv\s+(?:load_model:\s+loading model|server_run_i:\s+model loaded)|^model loaded$|common_params_fit_impl:|common_fit_a:|common_fit_params:|warming up the model with an empty run|server_setup:\s+security:|llama_prepare_model_devices:\s+using device|load_tensors:\s+offloaded|buffer size\s*=|done_getting_tensors:.*using CPU instead|\bllama_kv_cache:|\bprompt cache.*?(?:limit|size)\s*[:=]|out of memory|allocation failed'
     if ($keep) {
         if ($Capture.Lines.Count -ge 20000 -or ($Capture.Characters + $Line.Length) -gt 8388608) { $Capture.Truncated = $true; return }
         $Capture.Lines.Add($Line)
@@ -3282,6 +4620,7 @@ function Invoke-LaisLoggedServer([string]$Exe,[string[]]$Arguments,$Opt,[string]
     $dir = New-LaisLogFolder $Root 'server'
     $meta = [ordered]@{schema=1; lais_version=$LaisVersion; started_utc=[DateTime]::UtcNow.ToString('o');
         host_pid=$PID; executable=$Exe; executable_sha256=(Get-LaisFileSha256 $Exe);
+        backend_version=$Opt.BackendVersion;profile_sha256=(Get-LaisDigest (ConvertTo-Json -InputObject $Arguments -Compress))
         arguments=$Arguments; profile=$Opt.Mode; selected_devices=$Devices; enumerated_devices=$Cards;
         model=(Get-LaisModelEvidence $Opt $Root $Source); load_mode=(Get-LaisLoadModeSelection $Opt); console_mode=$(if ($Opt.RawLog) {'raw'} else {'compact'})}
     Write-LaisJson (Join-Path $dir 'session.json') $meta
@@ -3301,6 +4640,7 @@ function Invoke-LaisLoggedServer([string]$Exe,[string[]]$Arguments,$Opt,[string]
     try {
         # Explicit CLI selection must not depend on a conflicting inherited value.
         if ($Opt.LoadMode) { $env:LLAMA_ARG_LOAD_MODE = $null }
+        Assert-LaisCacheLaunch $Opt $Exe $Arguments
         $ErrorActionPreference = 'Continue'
         & $Exe @Arguments 2>&1 | ForEach-Object {
             $line = $_.ToString()
@@ -3362,11 +4702,26 @@ function Get-LaisLatestSession([string]$Root) {
                 $saved = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($startupFile))
                 if ($saved.schema -eq 1 -and !$saved.capture_truncated -and $saved.observation) {
                     # Older complete compact captures may extend beyond the raw head.
-                    # Retain them and supplement only the new field from the bounded raw sample.
+                    # Merge evidence without letting an older summary erase raw observations.
                     if (!$saved.observation.PSObject.Properties['load_mode_evidence']) {
                         $saved.observation | Add-Member -NotePropertyName load_mode_evidence -NotePropertyValue @($startup.load_mode_evidence)
                     }
-                    $startup = $saved.observation
+                    $obs=$saved.observation
+                    foreach($key in 'kv','kv_conflict','cache_mib','cache_conflict','context_conflict','pressure','memory'){
+                        if (!$obs.PSObject.Properties[$key]){$obs | Add-Member -NotePropertyName $key -NotePropertyValue $null}
+                    }
+                    $obs.pressure=($obs.pressure -or $startup.pressure)
+                    $obs.kv_conflict=($obs.kv_conflict -or $startup.kv_conflict -or
+                        ($obs.kv -and $startup.kv -and ($obs.kv.k -cne $startup.kv.k -or $obs.kv.v -cne $startup.kv.v)))
+                    $obs.cache_conflict=($obs.cache_conflict -or $startup.cache_conflict -or
+                        ($null -ne $obs.cache_mib -and $null -ne $startup.cache_mib -and $obs.cache_mib -ne $startup.cache_mib))
+                    $obs.context_conflict=($obs.context_conflict -or $startup.context_conflict -or
+                        ($obs.memory.n_ctx -and $startup.memory.n_ctx -and $obs.memory.n_ctx -ne $startup.memory.n_ctx))
+                    if ($obs.kv_conflict){$obs.kv=$null}elseif (!$obs.kv){$obs.kv=$startup.kv}
+                    if ($obs.cache_conflict){$obs.cache_mib=$null}elseif ($null -eq $obs.cache_mib){$obs.cache_mib=$startup.cache_mib}
+                    if (!$obs.memory.n_ctx -and $startup.memory.n_ctx){$obs.memory=$startup.memory}
+                    if ($obs.context_conflict -and $obs.memory){$obs.memory.n_ctx=$null}
+                    $startup=$obs
                 }
             } catch { Write-Warning 'startup.json nicht lesbar; verwende nativen Logausschnitt.' }
         }
@@ -3410,10 +4765,13 @@ function Get-LaisProjectAssessment {
     }
     # Compare complete semantic content to template. Do not interpret unknown JSONC or policy merge rules.
     $expected = ConvertFrom-Json -InputObject (Get-LaisProjectConfig $ctx)
-    if ((ConvertTo-Json $cfg -Depth 24 -Compress) -cne (ConvertTo-Json $expected -Depth 24 -Compress)) {
-        return @{State='uncertain'; Message='Lokale Konfiguration weicht von LAIS-Vorlage ab; wirksame Policies nicht verifiziert.'; Context=$ctx}
+    $actual=ConvertTo-Json $cfg -Depth 24 -Compress
+    $reserve=$cfg.providers.blade.models.'blade-coder'.limit.output
+    $legacy=ConvertFrom-Json -InputObject (Get-LaisProjectConfig $ctx $true)
+    if ($actual -cne (ConvertTo-Json $expected -Depth 24 -Compress) -and $actual -cne (ConvertTo-Json $legacy -Depth 24 -Compress)) {
+        return @{State='uncertain'; Message='Lokale Konfiguration weicht von LAIS-Vorlage ab; wirksame Policies nicht verifiziert.'; Context=$ctx; Reserve=$reserve}
     }
-    return @{State='template'; Message='Lokale Datei entspricht LAIS-Vorlage; globale/effektive Regeln unbekannt.'; Context=$ctx}
+    return @{State='template'; Message='Lokale Datei entspricht LAIS-Vorlage; globale/effektive Regeln unbekannt.'; Context=$ctx; Reserve=$reserve}
 }
 
 function Assert-LaisProjectReady($Opt) {
@@ -3423,27 +4781,30 @@ function Assert-LaisProjectReady($Opt) {
     if ($assessment.State -in @('missing','conflict')) { throw 'OpenCode-Konfiguration zuerst manuell korrigieren.' }
     if ($assessment.State -eq 'uncertain' -and !(Confirm-Lais 'Konfiguration geprueft und lokalen Agenten trotzdem starten?')) { throw 'Agentenstart abgebrochen.' }
     $session = Get-LaisLatestSession (Get-LaisRoot $Opt.Tools)
-    if ((Test-LaisSessionOwner $session @(Get-LaisListeners)) -and $assessment.Context -and
-        $assessment.Context -gt $session.metadata.model.context) {
-        throw 'OpenCode-Kontext groesser als angeforderter Serverkontext. Konfiguration manuell korrigieren.'
-    }
+    Assert-LaisConfiguredWindow $session $assessment.Context $assessment.Reserve
 }
 
 function Invoke-LaisDoctor($Opt,[string]$Root) {
+    Write-Host ("Gewuenscht: Kontext "+$Opt.Context+" / KV "+$Opt.Kv+" / RAM-Prompt-Cache "+$Opt.CacheRam+" MiB. Kapazitaet ungeprueft.")
     Show-LaisStatus $Root
     $exe = Find-LaisServer $Root
     $cards = @{}
+    Assert-LaisCacheSupport $Opt $exe
     if ($exe) {
         $probeLoadMode = [Environment]::GetEnvironmentVariable('LLAMA_ARG_LOAD_MODE')
         try {
             if ($Opt.LoadMode) { $env:LLAMA_ARG_LOAD_MODE = $null }
             foreach ($arg in @('--version','--list-devices')) {
+                Assert-LaisBackendCurrent $Opt.BackendBinding $exe
                 $out = Get-LaisToolOutput $exe @($arg)
                 Write-Host "llama.cpp $arg (Exit $($out.Exit)):"
                 $out.Lines | ForEach-Object { Write-Host "  $_" }
                 if ($arg -eq '--list-devices' -and $out.Exit -eq 0) { $cards = Get-LaisCards $out.Lines }
             }
-        } finally { if ($Opt.LoadMode) { $env:LLAMA_ARG_LOAD_MODE = $probeLoadMode } }
+        } finally {
+            Close-LaisBackend $Opt.BackendBinding
+            if ($Opt.LoadMode) { $env:LLAMA_ARG_LOAD_MODE = $probeLoadMode }
+        }
     }
     $client = Join-Path $Root 'opencode.exe'
     if (Test-Path -LiteralPath $client -PathType Leaf) {
@@ -3451,22 +4812,15 @@ function Invoke-LaisDoctor($Opt,[string]$Root) {
         Write-Host "OpenCode PE-Metadaten (nicht massgebliche Programmversion): $($info.FileVersion) / Produktversion: $($info.ProductVersion)"
         # A local executable can theoretically perform arbitrary actions. Use passive metadata
         # and a hash by default rather than starting an agent merely for its version.
-        Write-Host "OpenCode EXE SHA-256: $((Get-LaisFileSha256 $client))"
         if ($Opt.AgentVersion) {
-            $version = Get-LaisToolOutput $client @('--version')
-            Write-Host "OpenCode --version (Exit $($version.Exit)):"
-            $version.Lines | ForEach-Object { Write-Host "  $_" }
-            $programVersion = $null
-            if ($version.Exit -eq 0) {
-                foreach ($entry in $version.Lines) {
-                    if ($entry -match '(?i)^\s*(?:opencode\s+)?v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\s*$') { $programVersion = $Matches[1]; break }
-                }
-            }
-            if ($programVersion) {
-                Write-Host "OpenCode Programmversion: $programVersion"
-                if ($info.FileVersion -and $info.FileVersion -ne $programVersion) { Write-Host '  PE-Metadaten abweichend; CLI-Version massgeblich.' }
-            } else { Write-Warning 'Programmversion nicht eindeutig ermittelt.' }
-        } else { Write-Host '  Programmversion nicht abgefragt; doctor --agent-version.' }
+            $proof=Get-LaisOpenCodeEvidence $client
+            Write-Host "OpenCode Programmversion: $($proof.program_version) (--version, Exit 0)"
+            Write-Host "OpenCode EXE SHA-256: $($proof.exe_sha256)"
+            if ($proof.runtime){Write-Host "Eingebettete Laufzeit: $($proof.runtime) / PE $($proof.product_version)"}
+        } else {
+            Write-Host "OpenCode EXE SHA-256: $((Get-LaisFileSha256 $client))"
+            Write-Host '  Programmversion nicht abgefragt; doctor --agent-version.'
+        }
     }
     foreach ($pkg in @(Get-LaisPackages | Where-Object { $_.Id -in @('apogee','crush') })) {
         $agent = Get-LaisAgent $pkg.Id $Root
@@ -3540,6 +4894,7 @@ function Invoke-LaisDoctor($Opt,[string]$Root) {
                 elseif ($prior -and (($prior -split '\s*\(')[0] -ne ($cards[$id] -split '\s*\(')[0])) { Write-Warning "Vulkan-Kennung $id hat moeglicherweise eine andere Zuordnung." }
             }
         } elseif (!$s.final) { Write-Warning 'Kein Abschlussprotokoll und Listener nicht sicher zugeordnet: laufend, abgebrochen oder fremder Prozess.' }
+        if ($owned){Write-Host (ConvertTo-Json (Get-LaisProfileReport $s.metadata $s.startup) -Depth 8)}
         Show-LaisStartupObservation $s.startup $owned $s.metadata.selected_devices
         Write-Host 'Letzte Fehlerbelege (erste 20000 und letzte 4000 Zeilen):'
         $s.errors | ForEach-Object { Write-Warning $_ }
@@ -3585,6 +4940,150 @@ function Get-LaisBenchContext($Opt,[string]$Root) {
         before_memory=(Get-LaisMemorySnapshot $listeners)}
 }
 
+function Get-LaisProbeBaseline {
+    [ordered]@{
+        'AGENTS.md'='C64F0C954BF3C3EF16B44B5755E9C99F1660004EC8EB0DD4B38EE2620911DA26'
+        'check.c'='2277B7A6C6CA09C2DCCB75D8DFD2AB96811A8C36EEDF6302C69F84EA17B727BA'
+        'range.c'='57F7E66764937D6555E11A3BA4A581C8BFA45F8192D239F7CB3BA7B725AA8926'
+    }
+}
+
+function Assert-LaisFixturePath($Path) {
+    if ($Path -isnot [string] -or $Path.Length -gt 220 -or $Path -notmatch '\A[A-Za-z]:\\[^\\]' -or
+        $Path -match '[\x00-\x1f"<>|*?/~]' -or $Path.Substring(2).Contains(':') -or
+        [IO.Path]::GetFullPath($Path) -cne $Path) { throw 'Absoluter kanonischer lokaler Pfad erforderlich.' }
+    foreach($part in $Path.Substring(3).Split('\')) {
+        if (!$part -or $part -match '[ .]$|^(con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9\u00b9\u00b2\u00b3])(?: *\.|$)') {throw 'Unsicherer Pfadteil.'}
+    }
+    Assert-LaisLocalVolume $Path
+}
+function Get-LaisFixtureIdentity($Path) {
+    Assert-LaisFixturePath $Path
+    $item=Get-LaisPlainItem $Path
+    if (!$item -or !$item.PSIsContainer -or $item.FullName -ine $Path) {throw 'Fixture-Verzeichnis fehlt oder ist mehrdeutig.'}
+    return $item.CreationTimeUtc.Ticks.ToString()
+}
+function Assert-LaisSeparatePaths([string[]]$Paths) {
+    $known=@()
+    foreach($p in $Paths) {
+        Assert-LaisFixturePath $p
+        foreach($q in $known) {
+            if (($p+'\').StartsWith($q+'\',[StringComparison]::OrdinalIgnoreCase) -or
+                ($q+'\').StartsWith($p+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Verzeichnisueberschneidung.'}
+        }
+        $known+=$p
+    }
+}
+function Get-LaisProbeSnapshot($Path,[bool]$Reference,[bool]$Candidate=$false) {
+    $stamp=Get-LaisFixtureIdentity $Path
+    $base=Get-LaisProbeBaseline
+    $hashes=[ordered]@{}
+    $names=@($base.Keys)
+    if ($Reference) { $names+='SHA256SUMS' }
+    else {
+        foreach($agentId in Get-LaisAgentIds){$names+=@(Get-LaisAgentConfigFiles $agentId)}
+        foreach($f in Get-ChildItem -LiteralPath $Path -Force) {
+            if (($f.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                ($f.PSIsContainer -and $f.Name -ne '.apogee') -or
+                (!$f.PSIsContainer -and $f.Name -notin $names -and !($Candidate -and $f.Name -eq 'check.exe'))) { throw 'Unerwarteter Inhalt der Arbeitskopie.' }
+            if ($f.PSIsContainer) {
+                foreach($child in Get-ChildItem -LiteralPath $f.FullName -Force) {
+                    if ($child.Name -ne 'config.yaml' -or $child.PSIsContainer) { throw 'Unbekannte Agentendatei.' }
+                }
+            }
+        }
+    }
+    foreach($name in $names) {
+        $p=Join-Path $Path $name
+        $f=Get-LaisPlainItem $p
+        if (!$f -and !$base.Contains($name)) { continue }
+        if (!$f -or $f.PSIsContainer -or $f.Length -gt 1048576 -or $f.LinkType) {throw "Fixture fehlt, verlinkt oder zu gross: $name"}
+        $h=Get-LaisFileSha256 $p 6>$null
+        if ($base.Contains($name) -and !($Candidate -and $name -eq 'range.c') -and $h -cne $base[$name]) {throw "Fixture veraendert: $name"}
+        if ($name -eq 'SHA256SUMS') {
+            $lines=[IO.File]::ReadAllLines($p)
+            $expected=@(foreach($key in $base.Keys){$base[$key].ToLowerInvariant()+'  '+$key})
+            if (($lines -join '|') -cne ($expected -join '|')){throw 'SHA256SUMS veraendert.'}
+        }
+        $hashes[$name]=$h
+    }
+    return @{Stamp=$stamp;Hashes=$hashes}
+}
+function Get-LaisFixtureSettings($Root) {
+    $path=Join-Path $Root 'benchmark.json'
+    $file=Get-LaisPlainItem $path
+    if (!$file) {
+        $work=@(foreach($id in 'qwen4','qwen4-mtp','inkling','mobil'){'C:\Projects\probe-c89-'+$id})
+        return @{schema=1;reference='C:\Projects\probe-c89';work=$work;legacy=$true}
+    }
+    $raw=Read-LaisSmallMetadata $path
+    Assert-LaisUniqueJsonMembers $raw
+    $cfg=ConvertFrom-Json $raw
+    Assert-LaisCatalogFields $cfg @('schema','reference','work','stamps') 'benchmark'
+    if ($cfg.schema -isnot [int] -or $cfg.schema -ne 1 -or $cfg.work -isnot [array] -or !$cfg.work.Count -or $cfg.work.Count -gt 48 -or
+        $cfg.stamps -isnot [array] -or $cfg.stamps.Count -ne ($cfg.work.Count+1)) {throw 'Benchmark-Konfiguration ungueltig.'}
+    foreach($stamp in $cfg.stamps){if ($stamp -isnot [string] -or $stamp -notmatch '\A[0-9]{1,19}\z'){throw 'Verzeichniskennung ungueltig.'}}
+    foreach($p in @($cfg.reference)+$cfg.work){Assert-LaisFixturePath $p}
+    Assert-LaisSeparatePaths (@($cfg.reference)+$cfg.work)
+    return $cfg
+}
+function Invoke-LaisEnrollment($Opt,$Root) {
+    $cfg=Get-LaisFixtureSettings $Root
+    if (!$Opt.Work) { Write-Host (ConvertTo-Json $cfg -Depth 4);return }
+    $ref=$Opt.Reference;$work=$Opt.Work
+    $before=Get-LaisProbeSnapshot $ref $true
+    $dirs=@();$stamps=@($before.Stamp)
+    if (!$cfg.legacy) {
+        if ($ref -ine $cfg.reference -or $cfg.stamps[0] -ne $before.Stamp -or $cfg.work.Count -ge 48) {throw 'Referenz abweichend oder Liste voll.'}
+        $dirs=$cfg.work;$stamps=$cfg.stamps
+    }
+    Assert-LaisSeparatePaths (@($ref,$work,$Root)+$dirs)
+    $parent=[IO.Path]::GetDirectoryName($work)
+    Assert-LaisPlainPath $parent
+    if ($Opt.Prepare) {
+        if (Get-LaisPlainItem $work){throw 'Ziel existiert bereits.'}
+    } else { $null=Get-LaisProbeSnapshot $work $false }
+    Write-Host "probe-c89: $ref -> $work / neue Kopie: $([bool]$Opt.Prepare). Nur vertrauenswuerdige lokale Testordner."
+    if ($Opt.Plan -or !(Confirm-Lais 'Arbeitskopie registrieren?')) {return}
+    $lock=Get-LaisStorageLock $Root
+    try {
+        $fresh=Get-LaisFixtureSettings $Root
+        if ((ConvertTo-Json $fresh) -cne (ConvertTo-Json $cfg)){throw 'Konfiguration geaendert.'}
+        if ((Get-LaisProbeSnapshot $ref $true).Stamp -ne $before.Stamp){throw 'Referenz ausgetauscht.'}
+        if ($Opt.Prepare) {
+            Assert-LaisPlainPath $parent
+            $stage=Join-Path $parent ('.lais-probe-'+[guid]::NewGuid().ToString('N'))
+            [void][IO.Directory]::CreateDirectory($stage)
+            foreach($key in (Get-LaisProbeBaseline).Keys) {
+                [IO.File]::Copy((Join-Path $ref $key),(Join-Path $stage $key),$false)
+            }
+            $null=Get-LaisProbeSnapshot $stage $false
+            [IO.Directory]::Move($stage,$work)
+        }
+        $copy=Get-LaisProbeSnapshot $work $false
+        $next=[ordered]@{schema=1;reference=$ref;work=@($dirs)+@($work);stamps=@($stamps)+@($copy.Stamp)}
+        if ($Utf8.GetByteCount((ConvertTo-Json $next)) -gt 16384){throw 'Konfiguration zu gross.'}
+        Write-LaisAtomicJson (Join-Path $Root 'benchmark.json') $next
+        Write-Host 'Arbeitskopie geprueft und registriert.'
+    } finally { $lock.Dispose() }
+}
+function Get-LaisApprovedProbe($Root,[bool]$Candidate=$false) {
+    $cfg=Get-LaisFixtureSettings $Root
+    if ($ProjectDir -notin $cfg.work) {throw 'Benchmark nur in registrierter Arbeitskopie.'}
+    Assert-LaisSeparatePaths @($cfg.reference,$ProjectDir,$Root)
+    $ref=Get-LaisProbeSnapshot $cfg.reference $true
+    $copy=Get-LaisProbeSnapshot $ProjectDir $false $Candidate
+    if (!$cfg.legacy) {
+        $index=0
+        while ($cfg.work[$index] -ine $ProjectDir){$index++}
+        if ($cfg.stamps[0] -ne $ref.Stamp -or $cfg.stamps[$index+1] -ne $copy.Stamp) {throw 'Fixture-Identitaet geaendert.'}
+    }
+    $protected=$copy.Hashes
+    $protected.Remove('range.c')
+    $proof=Get-LaisDigest (ConvertTo-Json @($cfg.reference,$ref.Stamp,$ref.Hashes,$ProjectDir,$copy.Stamp,$protected) -Depth 6)
+    return @{Reference=$cfg.reference;Proof=$proof;Inputs=$protected}
+}
+
 function Get-LaisProbeHashes([string]$Folder) {
     $hashes = [ordered]@{}
     foreach ($name in @('range.c','check.c')) {
@@ -3607,32 +5106,241 @@ function Test-LaisByteIdentity([string]$First,[string]$Second) {
 
 function Invoke-LaisC89Check([string]$Compiler,[string]$Folder,[string]$LogDir,[string]$Phase) {
     $temp = Join-Path $LogDir $Phase
+    if (Get-LaisPlainItem $temp){throw 'Vorhandenes Build-Verzeichnis.'}
     [void][IO.Directory]::CreateDirectory($temp)
     $output = Join-Path $temp 'check.exe'
     $validationWatch = [Diagnostics.Stopwatch]::StartNew()
+    foreach($name in 'range.c','check.c') {
+        [IO.File]::Copy((Join-Path $Folder $name),(Join-Path $temp $name),$false)
+    }
+    $sourceHash=Get-LaisFileSha256 (Join-Path $temp 'range.c')
+    if ((Get-LaisFileSha256 (Join-Path $temp 'check.c')) -cne (Get-LaisProbeBaseline)['check.c']) {throw 'Testkopie defekt.'}
     $old = $ErrorActionPreference
-    Push-Location -LiteralPath $Folder
+    Push-Location -LiteralPath $temp
     try {
         $ErrorActionPreference = 'Continue'
         $lines = @(& $Compiler '-std=c89' '-pedantic-errors' '-Wall' '-Wextra' '-Werror' 'range.c' 'check.c' '-o' $output 2>&1 | ForEach-Object {$_.ToString()})
         $compile = $LASTEXITCODE
-        [IO.File]::WriteAllLines((Join-Path $temp 'compiler.txt'),[string[]]$lines,$Utf8)
+        Write-Host ('C89 '+$Phase+' Compiler-Exit '+$compile)
         $lines | ForEach-Object { Write-Host $_ }
         $test = $null
         $passed = $false
+        $reproduced=$false
         if ($compile -eq 0 -and (Test-Path -LiteralPath $output -PathType Leaf)) {
             $lines = @(& $output 2>&1 | ForEach-Object {$_.ToString()})
             $test = $LASTEXITCODE
-            [IO.File]::WriteAllLines((Join-Path $temp 'regression.txt'),[string[]]$lines,$Utf8)
+            Write-Host ('C89 '+$Phase+' Test-Exit '+$test)
             $lines | ForEach-Object { Write-Host $_ }
+            $reproduced=($test -eq 1 -and $lines[-1] -ceq '5/15 passed' -and @($lines | Where-Object {$_ -like 'FAIL *'}).Count -eq 10)
             $passed = ($test -eq 0 -and @($lines | Where-Object { $_ -match '^\s*15/15 passed\s*$' }).Count -eq 1)
         }
-        return [ordered]@{compile_exit=$compile; test_exit=$test; passed=$passed; expected='15/15 passed'; elapsed_s=$validationWatch.Elapsed.TotalSeconds}
+        return [ordered]@{compile_exit=$compile; test_exit=$test; reproduced=$reproduced; fresh=$true; source_sha256=$sourceHash; passed=$passed; expected='15/15 passed'; elapsed_s=$validationWatch.Elapsed.TotalSeconds}
     } finally {
         $ErrorActionPreference = $old
         Pop-Location
         if (Test-Path -LiteralPath $output -PathType Leaf) { Remove-Item -LiteralPath $output -ErrorAction SilentlyContinue }
     }
+}
+
+# Deliberately small grammar for this one fixture. No general C parsing.
+function Test-LaisProbeScope($Reference,$Candidate) {
+    $a=[IO.File]::ReadAllBytes($Reference)
+    $b=[IO.File]::ReadAllBytes($Candidate)
+    if ($b.Length -gt 65536 -or $b.Length -lt 4 -or (Test-LaisByteIdentity $Reference $Candidate)) {return $false}
+    $open=[array]::IndexOf($a,[byte]123)
+    if ($open -lt 0 -or $b.Length -le $open+4) {return $false}
+    for($i=0;$i -le $open;$i++){if($a[$i] -ne $b[$i]){return $false}}
+    for($i=1;$i -le 3;$i++){if($a[-$i] -ne $b[-$i]){return $false}}
+    $body=[Text.Encoding]::GetEncoding(28591).GetString($b,$open+1,$b.Length-$open-4)
+    if ($body -match '[^\t\r\n -~]|[#"''\\]|\?\?|<%|%>|%:|//'){return $false}
+    $body=[regex]::Replace($body,'(?s)/\*.*?\*/',' ')
+    if ($body -match '/\*|\*/'){return $false}
+    $depth=0
+    foreach($c in $body.ToCharArray()){
+        if($c -eq '{'){$depth++}
+        if($c -eq '}'){$depth--;if($depth -lt 0){return $false}}
+    }
+    return ($depth -eq 0)
+}
+function New-LaisMetric($Value,[string]$Source) {
+    if ($null -eq $Value){$Source='unknown'}
+    elseif (!(Test-LaisNonnegativeInteger $Value) -or $Value -gt 999999 -or $Source -notin @('observed','operator','derived')){throw 'Ungueltige Metrik.'}
+    [ordered]@{value=$Value;source=$Source;corrections=@()}
+}
+function Add-LaisMetricCorrection($Metric,$Value) {
+    $v=New-LaisMetric $Value 'operator'
+    if ($null -ne $v.value){$Metric.corrections+=@([ordered]@{value=$Value;source='operator';utc=[DateTime]::UtcNow.ToString('o')})}
+}
+function Read-LaisEvidence($Result) {
+    $fields=[ordered]@{autonomous='Autonome Kandidatenrevisionen (ohne Reproduktion und Abnahme)';
+        guidance='Korrigierende menschliche Eingriffe ohne reine Freigaben';approvals='Manuelle Freigaben';
+        automatic_continuations='Automatische Fortsetzungen';operator_continuations='Manuelle Fortsetzungen';
+        failed_tools='Fehlgeschlagene Werkzeugversuche';repeated_failures='Davon identische Wiederholungen'}
+    $Result.metrics=[ordered]@{}
+    foreach($key in $fields.Keys){
+        $Result.metrics[$key]=New-LaisMetric (Read-LaisCount $fields[$key]) 'operator'
+    }
+    Write-Host (ConvertTo-Json $Result.metrics -Compress)
+    if (Confirm-Lais 'Zaehler berichtigen (Original bleibt erhalten)?'){
+        foreach($key in $fields.Keys){Add-LaisMetricCorrection $Result.metrics[$key] (Read-LaisCount $fields[$key])}
+    }
+    $confirmation=$Result.operator_confirmation
+    $shell=Read-Host 'Im Agenten beobachtete Shell windows-powershell/pwsh/cmd/bash/other (Enter unbekannt)'
+    if ($shell -cin @('windows-powershell','pwsh','cmd','bash','other')){$confirmation.tool_shell=$shell;$confirmation.source='operator'}
+    $sent=Read-Host 'Vorabhinweis uebermittelt oder bestaetigt? delivered/confirmed (Enter unbekannt)'
+    if ($sent -cin @('delivered','confirmed')){$confirmation.delivery=$sent;$confirmation.source='operator'}
+    if ($Result.capabilities.skills.Count) {
+        $known=@($Result.capabilities.skills | ForEach-Object {$_.id})
+        Write-Host ('Gefunden: '+($known -join ', '))
+        $loaded=Read-Host 'Bestaetigte geladene Skill-IDs mit Komma trennen (Enter unbekannt)'
+        if ($loaded -and $loaded.Length -le 1600){
+            $ids=@($loaded.Split(',') | Sort-Object -Unique)
+            if (!@($ids | Where-Object {$_ -cnotin $known}).Count){$confirmation.loaded_skills=$ids;$confirmation.source='operator'}
+        }
+    }
+    $term=Read-Host 'Antwortende normal/output_limit/stream_error/unknown'
+    if ($term -cin @('normal','output_limit','stream_error')){$Result.termination=$term;$Result.termination_source='operator'}
+    $failure=Read-Host 'Beobachteter Fehler template_role/backend/api/timeout/interrupted/unknown (Enter ohne Meldung)'
+    if ($failure -cin @('template_role','backend','api','timeout','interrupted','unknown')){$Result.reported_failure=$failure;$Result.failure_source='operator'}
+    $native=Read-Host 'Separates natives Ergebnis beobachtet? passed/failed (Enter unbekannt)'
+    if ($native -cin @('passed','failed')){$Result.native_outcome=$native;$Result.native_source='operator'}
+    $tool=Read-Host 'Werkzeugfehler unavailable/dialect/denied/start/nonzero/timeout/unknown'
+    if ($tool -cin @('unavailable','dialect','denied','start','nonzero','timeout')){$Result.tool_failure=$tool;$Result.tool_source='operator'}
+}
+function Get-LaisBenchFault($Root,$Result,$Since) {
+    if (!$Result.session_owned){return}
+    $fault=$null
+    $session=Get-LaisLatestSession $Root
+    if (!$session -or $session.metadata.started_utc -cne $Result.server_session.started_utc) {return 'session_changed'}
+    $path=Join-Path $session.directory 'server.log'
+    Assert-LaisPlainPath $path
+    foreach($line in Get-Content -LiteralPath $path -Tail 4000) {
+        if ($line.Length -gt 4096 -or $line -notmatch '^\[([^\]]+)\]\s+(.+)$'){continue}
+        $stamp=[DateTimeOffset]::MinValue
+        $msg=$Matches[2]
+        if (![DateTimeOffset]::TryParse($Matches[1],[ref]$stamp) -or $stamp.UtcDateTime -lt $Since -or $stamp.UtcDateTime -gt [DateTime]::UtcNow){continue}
+        if ($msg -match '(?i)(template|jinja|HTTP 500|error).*(roles? must alternate|role alternation|roles?.*alternat)'){return 'template_role'}
+        if ($msg -match '(?i)(?:POST /v1/chat/completions|HTTP).*?\b5\d\d\b'){$fault='backend'}
+    }
+    return $fault
+}
+function Initialize-LaisRun($Result) {
+    $Result.schema=2
+    $Result.run_id=[guid]::NewGuid().ToString('N')
+    $Result.status='in_progress';$Result.phase='preflight';$Result.final=$false
+    $Result.accepted=$false;$Result.ttcs_s=$null;$Result.findings=@()
+    $Result.documentation='unreviewed'
+    $Result.endpoint=$Api
+    $Result.template=$null;$Result.quantization=$null
+    $Result.observation_source='LAIS'
+    $Result.timing_source='Stopwatch'
+    $Result.operator_confirmation=[ordered]@{source='unknown';tool_shell=$null;loaded_skills=$null;delivery='unknown'}
+    $Result.termination='unknown';$Result.termination_source='unknown'
+    $Result.tool_failure='unknown';$Result.tool_source='unknown'
+    $Result.correction_attempts_reported=$null;$Result.human_interventions_reported=$null
+    $Result.native_outcome=$null
+    $Result.compiler_profile='gcc -std=c89 -pedantic-errors -Wall -Wextra -Werror'
+    $Result.inventory='probe-c89/v1 check.c 15 cases (valid, invalid, overflow)'
+    $Result.model_id=$Result.server_session.model.catalog_id
+    $Result.requested_context=$Result.server_session.model.context
+    $Result.requested_kv=$Result.server_session.model.kv
+    $Result.backend_sha256=$Result.server_session.executable_sha256
+    $Result.backend_version=$Result.server_session.backend_version
+    $Result.profile=Get-LaisProfileReport $Result.server_session $Result.startup_observation
+    $Result.effective_context=$Result.profile.effective_context
+    $Result.effective_kv=$Result.profile.effective_kv
+    $Result.cache_ram_mib=$Result.profile.cache_ram_mib
+    $Result.effective_cache_mib=$Result.profile.effective_cache_mib
+    $Result.server_session=[ordered]@{started_utc=$Result.server_session.started_utc}
+    $Result.startup_observation=[ordered]@{memory=$Result.startup_observation.memory;devices=$Result.startup_observation.actual_devices}
+    $Result.buffer_evidence=@()
+    $Result.listening_signal=$null
+}
+function Test-LaisDuration($Value) {
+    if ($Value -isnot [double] -and $Value -isnot [decimal] -and !(Test-LaisNonnegativeInteger $Value)) { return $false }
+    return ($Value -ge 0 -and ![double]::IsInfinity([double]$Value) -and ![double]::IsNaN([double]$Value))
+}
+
+function Test-LaisRunIdentity($Result,$ExpectedId) {
+    return ($Result.schema -is [int] -and $Result.schema -eq 2 -and $Result.run_id -is [string] -and
+        $Result.run_id -cmatch '\A[a-f0-9]{32}\z' -and $ExpectedId -is [string] -and $Result.run_id -ceq $ExpectedId -and
+        $Result.status -is [string] -and $Result.status -ceq 'in_progress' -and $Result.final -is [bool] -and !$Result.final -and
+        $Result.accepted -is [bool] -and !$Result.accepted -and $null -eq $Result.ttcs_s -and !$Result.outcome)
+}
+
+function Test-LaisReproduction($Check,$Expected) {
+    return ($Check.fresh -is [bool] -and $Check.fresh -and $Check.reproduced -is [bool] -and $Check.reproduced -and
+        $Check.passed -is [bool] -and !$Check.passed -and
+        (Test-LaisNonnegativeInteger $Check.compile_exit) -and $Check.compile_exit -eq 0 -and
+        (Test-LaisNonnegativeInteger $Check.test_exit) -and $Check.test_exit -eq 1 -and
+        $Check.source_sha256 -is [string] -and $Check.source_sha256 -cmatch '\A[0-9A-F]{64}\z' -and $Check.source_sha256 -ceq $Expected)
+}
+
+function Assert-LaisRunStart($Dir,$ExpectedId,$BeginText) {
+    $path=Join-Path $Dir 'begin.json'
+    $item=Get-LaisPlainItem $path
+    if (!$item -or $item.PSIsContainer -or $item.LinkType -or $item.Length -gt 1048576) {throw 'Startbeleg geaendert oder fehlt.'}
+    $begin=ConvertFrom-Json $BeginText
+    if (!(Test-LaisRunIdentity $begin $ExpectedId)) {throw 'Startbeleg ohne passende Laufidentitaet.'}
+    if (Get-LaisPlainItem (Join-Path $Dir 'result.json')) {throw 'Fremder Ergebnisbeleg vorhanden.'}
+    $record=@{Bytes=$Utf8.GetByteCount($BeginText);Sha256=(Get-LaisDigest $BeginText)}
+    return Get-LaisCheckedStream $path $record 6>$null
+}
+
+function Write-LaisCodingResult($Dir,$Result,$RunId,$Initial) {
+    $guard=$null
+    try {
+        try {
+            $guard=Assert-LaisRunStart $Dir $RunId $Initial
+            if ($Result.run_id -isnot [string] -or $Result.run_id -cne $RunId){throw 'Laufidentitaet geaendert.'}
+            $Result.begin_sha256=Get-LaisDigest $Initial
+        } catch {
+            $Result.status='invalid';$Result.final=$false;$Result.accepted=$false;$Result.ttcs_s=$null
+            $Result.failure='integrity';$Result.outcome='integrity'
+            $Result.findings=@(@('integrity','run_identity')+$Result.findings | Select-Object -Unique)
+            Write-LaisNewJson (Join-Path $Dir 'result.json') $Result
+            throw 'Startbeleg oder Laufidentitaet ungueltig. Keine TTCS.'
+        }
+        Write-LaisNewJson (Join-Path $Dir 'result.json') $Result
+    } finally { if ($guard){$guard.Dispose()} }
+}
+
+function Complete-LaisRun($Result,[bool]$Finished,$ExpectedId=$null) {
+    $issues=@()
+    if (!$Finished) {
+        $issues+=switch($Result.phase){'preflight'{'invalid_preflight'};'agent'{'interrupted'};'agent_start'{'agent_start'};'timeout'{'timeout'};'validation'{'integrity'};default{'interrupted'}}
+    }
+    if ($Result.backend_failure){$issues+=$Result.backend_failure}
+    if ($Result.reported_failure){$issues+=$Result.reported_failure}
+    if ($Result.termination -in @('output_limit','stream_error')){$issues+=$Result.termination}
+    if ($null -ne $Result.agent_exit -and $Result.agent_exit -ne 0){$issues+='agent_process'}
+    if ($Finished) {
+        if (!(Test-LaisRunIdentity $Result $ExpectedId) -or $Result.phase -cne 'validation' -or
+            !(Test-LaisDuration $Result.elapsed_to_validation_s) -or !(Test-LaisDuration $Result.agent_elapsed_s) -or
+            $Result.agent_elapsed_s -gt $Result.elapsed_to_validation_s){$issues+='incomplete'}
+        if (!(Test-LaisNonnegativeInteger $Result.agent_exit)){$issues+='agent_process'}
+        if (!$Result.baseline -or !(Test-LaisReproduction $Result.precheck $Result.baseline['range.c'])){$issues+='invalid_precheck'}
+        if ($Result.candidate_sha256 -isnot [string] -or $Result.candidate_sha256 -cnotmatch '\A[0-9A-F]{64}\z' -or
+            $Result.candidate_sha256 -ceq $Result.precheck.source_sha256 -or $Result.postcheck.source_sha256 -isnot [string] -or
+            $Result.postcheck.fresh -isnot [bool]){$issues+='stale_build'}
+        if ($Result.input_files_unchanged -isnot [bool] -or $Result.reference_unchanged -isnot [bool] -or
+            !$Result.reference_unchanged -or $Result.test_identical -isnot [bool] -or !$Result.test_identical){$issues+='integrity'}
+        if ($null -eq $Result.agent_exit){$issues+='interrupted'}
+        if (!$Result.precheck.reproduced -or !$Result.postcheck.fresh -or !$Result.candidate_sha256 -or
+            $Result.candidate_sha256 -cne $Result.postcheck.source_sha256){$issues+='stale_build'}
+        if (!$Result.input_files_unchanged){$issues+='integrity'}
+        if ($Result.scope -isnot [bool] -or !$Result.scope){$issues+='scope'}
+        if (!(Test-LaisNonnegativeInteger $Result.postcheck.compile_exit) -or $Result.postcheck.compile_exit -ne 0){$issues+='compile'}
+        elseif ($Result.postcheck.passed -isnot [bool] -or !$Result.postcheck.passed -or !(Test-LaisNonnegativeInteger $Result.postcheck.test_exit) -or $Result.postcheck.test_exit -ne 0){$issues+='test'}
+        if ($Result.native_outcome -eq 'failed' -or ($Result.native_outcome -eq 'passed' -and !$Result.postcheck.passed)){$issues+='conflict'}
+        if ($Result.contract_probe -eq 'failed'){$issues+='contract'}
+    }
+    $Result.findings=@($issues | Select-Object -Unique)
+    $Result.outcome=if($issues.Count){$issues[0]}else{'pass'}
+    $Result.status=if($issues -contains 'interrupted' -or $issues -contains 'timeout' -or $issues -contains 'output_limit' -or $issues -contains 'stream_error'){'interrupted'}elseif(!$Finished -or $issues -contains 'incomplete'){'invalid'}else{'completed'}
+    $Result.final=($Result.status -eq 'completed')
+    $Result.accepted=($Result.final -and !$issues.Count)
+    $Result.ttcs_s=if($Result.accepted){$Result.elapsed_to_validation_s}else{$null}
 }
 
 function Read-LaisCount([string]$Question) {
@@ -3643,24 +5351,28 @@ function Read-LaisCount([string]$Question) {
 }
 
 function Invoke-LaisCodingBenchmark($Opt,[string]$Root,$Result,[string]$Dir) {
-    $reference = 'C:\Projects\probe-c89'
-    $allowed = @('probe-c89-qwen4','probe-c89-qwen4-mtp','probe-c89-inkling','probe-c89-mobil')
-    $current = [IO.Path]::GetFullPath($ProjectDir).TrimEnd('\')
-    if ([IO.Path]::GetDirectoryName($current) -ine 'C:\Projects' -or
-        [IO.Path]::GetFileName($current) -notin $allowed) { throw 'Benchmark nur in den vier Vergleichsverzeichnissen unter C:\Projects.' }
-    foreach ($path in @('C:\Projects',$reference,$current,(Join-Path $current 'range.c'),(Join-Path $current 'check.c'),
-            (Join-Path $reference 'range.c'),(Join-Path $reference 'check.c'))) {
-        $item = Get-Item -LiteralPath $path -Force
-        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse Point nicht zulaessig: $path" }
-    }
-    $agent = Get-LaisAgent $Opt.Agent $Root
+    $expectedRun=$Result.run_id
+    if (!(Test-LaisRunIdentity $Result $expectedRun)) {throw 'Inaktiver Benchmarklauf.'}
+    $prep=[Diagnostics.Stopwatch]::StartNew()
+    $probe=Get-LaisApprovedProbe $Root
+    $reference=$probe.Reference
+    $current=$ProjectDir
+    $Result.fixture='probe-c89/v1'
+    $Result.baseline=Get-LaisProbeBaseline
+    $Result.protected_inputs=$probe.Inputs
+    $cap=Get-LaisAgentPreflight $Opt $Root $true
+    $Result.capabilities=$cap.Manifest
+    $agent = Get-LaisAgent $Opt.Agent $Root $cap
     if (!$agent.Exe) { throw "$($Opt.Agent) fehlt." }
     if ($agent.Source -eq 'PATH' -and !(Confirm-Lais 'Externes Programm von PATH fuer Benchmark starten?')) { throw 'Benchmark abgebrochen.' }
     $client = $agent.Exe
-    $gcc = (Get-Command gcc.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $gcc = $cap.Paths.gcc
     Assert-LaisSelectedAgentReady $Opt $Root
     $Result.agent_id = $Opt.Agent
     $Result.agent_path = $client
+    $Result.agent_version=$null
+    $pe=[Diagnostics.FileVersionInfo]::GetVersionInfo($client).ProductVersion
+    if ($pe -match '\A\d+(?:\.\d+){1,3}\z'){$Result.agent_version=$pe;$Result.agent_version_source='PE metadata'}
     $Result.agent_source = $agent.Source
     $configNames = @('AGENTS.md') + @(Get-LaisAgentConfigFiles $Opt.Agent)
     $beforeRef = Get-LaisProbeHashes $reference
@@ -3670,34 +5382,51 @@ function Invoke-LaisCodingBenchmark($Opt,[string]$Root,$Result,[string]$Dir) {
     $Result.before_reference_hashes = $beforeRef
     $Result.before_project_hashes = $before
     $Result.compiler = $gcc
-    $Result.compiler_version = (Get-LaisToolOutput $gcc @('--version')).Lines
+    $Result.compiler_sha256=Get-LaisFileSha256 $gcc
+    $Result.compiler_version=$null
     $Result.agent_exe_sha256 = (Get-LaisFileSha256 $client)
     $Result.input_hashes = [ordered]@{}
     foreach ($name in $configNames) {
         $path = Join-Path $current $name
         if (Test-Path -LiteralPath $path -PathType Leaf) { $Result.input_hashes[$name] = (Get-LaisFileSha256 $path) }
     }
-    $Result.agent_prompt_suggested = 'Lies AGENTS.md vollstaendig. Reproduziere den Fehler. Korrigiere nur range.c. Aendere keine Tests. Installiere nichts. Fuehre die strikte C89-Pruefung aus und dokumentiere die Ergebnisse.'
+    $promptText = 'Lies AGENTS.md vollstaendig. Reproduziere den Fehler. Korrigiere nur range.c. Aendere keine Tests. Installiere nichts. Fuehre die strikte C89-Pruefung aus und dokumentiere die Ergebnisse.'
     $Result.agent_prompt_verified = $false
+    $Result.agent_prompt_suggested=$null
+    $Result.config_sha256=Get-LaisDigest (ConvertTo-Json $Result.input_hashes -Compress)
     if ($before['check.c'] -cne $beforeRef['check.c'] -or !(Test-LaisByteIdentity (Join-Path $current 'check.c') (Join-Path $reference 'check.c'))) { throw 'check.c ist vor dem Lauf nicht byteidentisch zur Referenz.' }
     if ($before['range.c'] -cne $beforeRef['range.c']) { throw 'range.c ist vor dem Lauf nicht byteidentisch zur Referenz. Frische Kopie verwenden.' }
     Write-Host 'Der Agent und erzeugter C-Code laufen mit deinen Rechten. Nur vertrauenswuerdige Kopien verwenden.'
     if (!(Confirm-Lais "C89-Vorabtest, $($Opt.Agent) und unabhaengigen Abschlusstest ausfuehren?")) { throw 'Benchmark abgebrochen.' }
+    if ((Get-LaisApprovedProbe $Root).Proof -cne $probe.Proof){throw 'Fixture-Drift.'}
+    $ver=Get-LaisToolOutput $gcc @('--version')
+    if ($ver.Exit -eq 0 -and $ver.Lines[0] -match '\b[0-9]+\.[0-9]+\.[0-9]+\b'){$Result.compiler_version=$Matches[0]}
     $Result.precheck = Invoke-LaisC89Check $gcc $current $Dir 'before'
     if ($Result.precheck.passed) { throw 'Ausgangsstand besteht bereits 15/15. Kein Fehlerbenchmark.' }
-    if ($null -eq $Result.precheck.compile_exit) { throw 'Compilerstatus unbekannt.' }
+    if (!(Test-LaisReproduction $Result.precheck $Result.baseline['range.c']) -or (Get-LaisApprovedProbe $Root).Proof -cne $probe.Proof -or
+        (Get-LaisFileSha256 $client) -cne $Result.agent_exe_sha256) { throw '5/15-Ausgangsfehler oder Integritaet nicht belegt.' }
     Write-Host 'Im Agenten diesen festen Auftrag eingeben:'
-    Write-Host $Result.agent_prompt_suggested
+    Write-Host $promptText
     Write-Host 'Agent danach beenden. Die unabh. Abnahme laeuft automatisch; Zeit bis zu dieser Abnahme wird gemessen.'
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $agentExit = $null
+    $Result.preparation_s=$prep.Elapsed.TotalSeconds
+    $Result.phase='agent'
+    $since=[DateTime]::UtcNow
     try {
-        Invoke-LaisSelectedAgent $Opt $agent
+        try { Invoke-LaisSelectedAgent $Opt $agent }
+        catch [System.Management.Automation.PipelineStoppedException] { $Result.phase='interrupted';throw }
+        catch [TimeoutException] { $Result.phase='timeout';throw }
+        catch { $Result.phase='agent_start';throw }
         $agentExit = $script:AgentExit
     } finally {
         $Result.agent_exit = $agentExit
         $Result.agent_elapsed_s = $watch.Elapsed.TotalSeconds
     }
+    $Result.phase='validation'
+    $Result.backend_failure=Get-LaisBenchFault $Root $Result $since
+    if ((Get-LaisApprovedProbe $Root $true).Proof -cne $probe.Proof -or (Get-LaisFileSha256 $gcc) -cne $Result.compiler_sha256 -or
+        (Get-LaisFileSha256 $client) -cne $Result.agent_exe_sha256) { throw 'Integritaetsverletzung.' }
     $afterRef = Get-LaisProbeHashes $reference
     $after = Get-LaisProbeHashes $current
     $Result.after_reference_hashes = $afterRef
@@ -3706,7 +5435,10 @@ function Invoke-LaisCodingBenchmark($Opt,[string]$Root,$Result,[string]$Dir) {
     $Result.test_identical = ($before['check.c'] -ceq $after['check.c'] -and $after['check.c'] -ceq $afterRef['check.c'] -and
         (Test-LaisByteIdentity (Join-Path $current 'check.c') (Join-Path $reference 'check.c')))
     if (!$Result.reference_unchanged -or !$Result.test_identical) { throw 'Referenz oder Testdatei geaendert. Keine Abnahme.' }
+    $Result.candidate_sha256=$after['range.c']
+    $Result.scope=Test-LaisProbeScope (Join-Path $reference 'range.c') (Join-Path $current 'range.c')
     $Result.postcheck = Invoke-LaisC89Check $gcc $current $Dir 'after'
+    if ((Get-LaisApprovedProbe $Root $true).Proof -cne $probe.Proof){throw 'Drift waehrend Abnahme.'}
     $postRef = Get-LaisProbeHashes $reference
     $post = Get-LaisProbeHashes $current
     $Result.after_validation_hashes = $post
@@ -3722,52 +5454,98 @@ function Invoke-LaisCodingBenchmark($Opt,[string]$Root,$Result,[string]$Dir) {
     }
     $watch.Stop()
     $Result.elapsed_to_validation_s = $watch.Elapsed.TotalSeconds
-    if ($Result.postcheck.passed -and $agentExit -eq 0 -and $Result.input_files_unchanged) {
-        $Result.ttcs_s = $watch.Elapsed.TotalSeconds
-        $Result.accepted = $true
-        Write-Host ('TTCS (Agentenstart bis unabhaengige Abnahme): {0:N2} s' -f $Result.ttcs_s)
-    }
-    $Result.correction_attempts_reported = Read-LaisCount 'Korrekturversuche laut Beobachtung'
-    $Result.human_interventions_reported = Read-LaisCount 'Menschliche Eingriffe inkl. Freigaben (Anzahl)'
+    $Result.phase='report'
+    Read-LaisEvidence $Result
+    $Result.phase='validation'
+    if ((Get-LaisApprovedProbe $Root $true).Proof -cne $probe.Proof -or
+        (Get-LaisFileSha256 (Join-Path $current 'range.c')) -cne $Result.candidate_sha256 -or
+        (Get-LaisFileSha256 $gcc) -cne $Result.compiler_sha256){throw 'Drift vor Abschluss.'}
+    Complete-LaisRun $Result $true $expectedRun
     if (!$Result.accepted) { throw 'Keine nachweislich korrekte Loesung in diesem Lauf.' }
 }
 
+function Stop-LaisPreflight($Root,$Opt,$Stage) {
+    $reason=if($Stage -in @('api','loopback')){'api'}else{'invalid_preflight'}
+    $failure=[ordered]@{schema=2;kind='coding';run_id=[guid]::NewGuid().ToString('N');phase='preflight';
+        status='invalid';outcome=$reason;failure=$reason;findings=@($reason,('preflight_'+$Stage));
+        final=$false;accepted=$false;ttcs_s=$null;agent_id=$Opt.Agent;endpoint=$Api;
+        ended_utc=[DateTime]::UtcNow.ToString('o');observation_source='LAIS'}
+    # No run began. Never write into a fixture or trust an invalid configuration.
+    try {
+        $cfg=Get-LaisFixtureSettings $Root
+        Assert-LaisSeparatePaths (@($Root,$cfg.reference)+$cfg.work)
+        Assert-LaisSeparatePaths @($Root,$ProjectDir)
+        $null=Get-LaisPlainItem (Join-Path $Root 'logs')
+        $dir=New-LaisLogFolder $Root 'bench'
+        Write-LaisNewJson (Join-Path $dir 'result.json') $failure
+        Write-Host "Abbruchprotokoll: $dir"
+    } catch { $failure.findings+='log_unavailable' }
+    throw (ConvertTo-Json -InputObject $failure -Compress)
+}
+
 function Invoke-LaisBenchmark($Opt,[string]$Root) {
-    Assert-LaisLoopback
-    Assert-LaisApi
-    $result = Get-LaisBenchContext $Opt $Root
-    if ($Opt.Cache -eq 'cold' -and !$result.session_owned) {
-        throw 'cold erfordert eine zugeordnete, laufende LAIS-Serversitzung. Sonst unknown verwenden.'
-    }
-    if ($Opt.Cache -eq 'cold' -and $result.inference_observed_before) {
-        throw 'Im Serverlog ist bereits eine Inferenz beobachtet. Fuer cold Server neu starten.'
-    }
-    # Exclude an already recorded benchmark for the same server from cold classification.
-    if ($Opt.Cache -eq 'cold') {
-        $oldRuns = @(Get-ChildItem -LiteralPath (Join-Path $Root 'logs') -Directory -Filter 'bench-*')
-        foreach ($run in $oldRuns) {
-            $file = Join-Path $run.FullName 'result.json'
-            $begin = Join-Path $run.FullName 'begin.json'
-            $prior = $null
-            try {
-                if (Test-Path -LiteralPath $file) { $prior = ConvertFrom-Json ([IO.File]::ReadAllText($file)) }
-                elseif (Test-Path -LiteralPath $begin) { $prior = ConvertFrom-Json ([IO.File]::ReadAllText($begin)) }
-            } catch { }
-            if ($prior.server_session.started_utc -ceq $result.server_session.started_utc) {
-                throw 'Diese Sitzung hat bereits einen aufgezeichneten Benchmark. Fuer cold Server neu starten.'
+    if ($Opt.BenchKind -eq 'fixtures') { Invoke-LaisEnrollment $Opt $Root; return }
+    try {
+        if ($Opt.BenchKind -eq 'coding') {
+            $stage='fixture'
+            $null=Get-LaisApprovedProbe $Root
+            $stage='log'
+            $null=Get-LaisPlainItem (Join-Path $Root 'logs')
+        }
+        $stage='loopback'
+        Assert-LaisLoopback
+        $stage='api'
+        Assert-LaisApi
+        $stage='session'
+        $result = Get-LaisBenchContext $Opt $Root
+        if ($Opt.Cache -eq 'cold' -and !$result.session_owned) {
+            throw 'cold erfordert eine zugeordnete, laufende LAIS-Serversitzung. Sonst unknown verwenden.'
+        }
+        if ($Opt.Cache -eq 'cold' -and $result.inference_observed_before) {
+            throw 'Im Serverlog ist bereits eine Inferenz beobachtet. Fuer cold Server neu starten.'
+        }
+        # Exclude an already recorded benchmark for the same server from cold classification.
+        if ($Opt.Cache -eq 'cold') {
+            $oldRuns = @(Get-ChildItem -LiteralPath (Join-Path $Root 'logs') -Directory -Filter 'bench-*')
+            foreach ($run in $oldRuns) {
+                $file = Join-Path $run.FullName 'result.json'
+                $begin = Join-Path $run.FullName 'begin.json'
+                $prior = $null
+                try {
+                    if (Test-Path -LiteralPath $file) { $prior = ConvertFrom-Json ([IO.File]::ReadAllText($file)) }
+                    elseif (Test-Path -LiteralPath $begin) { $prior = ConvertFrom-Json ([IO.File]::ReadAllText($begin)) }
+                } catch { }
+                if ($prior.server_session.started_utc -ceq $result.server_session.started_utc) {
+                    throw 'Diese Sitzung hat bereits einen aufgezeichneten Benchmark. Fuer cold Server neu starten.'
+                }
             }
         }
+        $stage='log'
+        $dir = New-LaisLogFolder $Root 'bench'
+    } catch {
+        if ($Opt.BenchKind -eq 'coding'){Stop-LaisPreflight $Root $Opt $stage}
+        if ($stage -in @('api','loopback')){throw 'api: Lokale Schnittstelle oder Loopback-Pruefung fehlgeschlagen.'}
+        throw
     }
-    $dir = New-LaisLogFolder $Root 'bench'
     $result.accepted = $false
     $result.ttcs_s = $null
     $result.failure = $null
-    Write-LaisJson (Join-Path $dir 'begin.json') $result
+    if ($Opt.BenchKind -eq 'coding'){Initialize-LaisRun $result}
+    if ($Opt.BenchKind -eq 'cache'){
+        $result.profile=Get-LaisProfileReport $result.server_session $result.startup_observation
+        $result.server_session=[ordered]@{started_utc=$result.server_session.started_utc}
+        $result.startup_observation=$null;$result.buffer_evidence=@();$result.listening_signal=$null
+    }
+    $runId=$result.run_id
+    $initial=ConvertTo-Json -InputObject $result -Depth 10
+    Write-LaisNewJson (Join-Path $dir 'begin.json') $result
+    if ($Opt.BenchKind -eq 'coding'){(Assert-LaisRunStart $dir $runId $initial).Dispose()}
     $watch = [Diagnostics.Stopwatch]::StartNew()
     Write-Host "Benchmarkprotokoll: $dir"
     Write-Host 'Cacheklasse ist Selbstauskunft; internes Modell-Warm-up bleibt moeglich. Keine OS-Cache-/VRAM-Garantie.'
     try {
-        if ($Opt.BenchKind -eq 'api') {
+        if ($Opt.BenchKind -eq 'cache') { Invoke-LaisCacheSequence $result }
+        elseif ($Opt.BenchKind -eq 'api') {
             # Warm = explicit identical procedure warm-up, followed by measured tool test.
             # Cold = no prior LAIS request other than metadata probes; caller restarts server.
             if ($Opt.Cache -eq 'warm') {
@@ -3790,13 +5568,20 @@ function Invoke-LaisBenchmark($Opt,[string]$Root) {
             $result.accepted = $script:ToolTestPassed
         } else { Invoke-LaisCodingBenchmark $Opt $Root $result $dir }
     } catch {
-        $result.failure = $_.Exception.Message
+        if ($Opt.BenchKind -eq 'coding') {
+            if (!$result.outcome){Complete-LaisRun $result $false}
+            $result.failure=$result.outcome
+        } else { $result.failure = $_.Exception.Message }
         throw
     } finally {
         $result.total_elapsed_s = $watch.Elapsed.TotalSeconds
         try { $result.after_memory = Get-LaisMemorySnapshot @(Get-LaisListeners) } catch { $result.after_memory = $null }
         $result.ended_utc = [DateTime]::UtcNow.ToString('o')
-        Write-LaisJson (Join-Path $dir 'result.json') $result
+        if ($Opt.BenchKind -eq 'coding' -and !$result.outcome){Complete-LaisRun $result $false}
+        if ($Opt.BenchKind -eq 'coding') {
+            Write-LaisCodingResult $dir $result $runId $initial
+        } else {Write-LaisNewJson (Join-Path $dir 'result.json') $result}
+        if ($Opt.BenchKind -eq 'coding' -and $result.accepted) { Write-Host ('TTCS (Agentenstart bis unabhaengige Abnahme): {0:N2} s' -f $result.ttcs_s) }
         Write-Host "Ergebnis: $dir\result.json"
     }
 }
@@ -3972,6 +5757,1536 @@ function Test-LaisUpdateCheckIsolation {
     }
 }
 
+function Test-LaisLifecycle {
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('lais-life-'+[guid]::NewGuid().ToString('N'))
+    $hot=Join-Path $root 'models';$warm=Join-Path $root 'warm';$cold=Join-Path $root 'cold'
+    $logs=Join-Path $root 'logs\server-test'
+    $control=@{Yes=$false;Cold=0;Busy=$false;Stop='';Free=4GB}
+    function Confirm-Lais { $control.Yes }
+    function Assert-LaisStorageIdle { if ($control.Busy){throw 'busy'} }
+    function Get-LaisLocalVolumes { $root }
+    function Get-LaisVolumeIdentity($Path) { $Path }
+    function Get-LaisColdRoot { $control.Cold++;$cold }
+    function Get-LaisTransferFreeBytes { $control.Free }
+    function Invoke-LaisTransferCheckpoint($Phase) { if($control.Stop -eq $Phase){throw 'injected'} }
+    function Invoke-LifeCase([string]$Line) {
+        $opt=Read-LaisOptions ($Line.Split(' '))
+        if($opt.Command -eq 'sync'){Invoke-LaisSyncCommand $opt $root 6>$null}
+        else {Invoke-LaisModelCommand $opt $root 6>$null}
+    }
+    try {
+        Write-Host '  L/01 CLI, Plan, Ablehnung, Lock, Offline. Synthetisch: voice.bin asset 3 B; split main 2 x 3 B; legacy.bin ohne Manifest.'
+        foreach($line in @('model rename aa','model rename aa bb --plan --apply','model rename aa AA --apply','model rename aa con --plan','model unregister aa bb --apply','model unregister aa --plan --recover','model unregister aa --apply --apply','sync --demote aa --promote bb --plan','sync --demote aa --recover','sync --demote aa bb --plan','sync --demote .. --apply','sync --demote aa --tier 1 --apply')) {
+            Assert-LaisRejected { Read-LaisOptions ($line.Split(' ')) }
+        }
+        foreach($d in @($hot,$warm,$cold,$logs)){[void][IO.Directory]::CreateDirectory($d)}
+        $cfg=New-LaisStorageConfig
+        $cfg.WarmMarker='a'*32;$cfg.WarmRelative='warm';$cfg.ColdRoot='\\fixture\archive';$cfg.ColdMarker='b'*32
+        Write-LaisAtomicJson (Join-Path $root 'storage.json') $cfg
+        $marker=Join-Path $warm '.lais-tier2-marker'
+        $cat=New-LaisCatalog
+        $voice=@{Id='voice';Aliases=@('speak');Files=@('voice.bin');Backend='whisper';Type='asset'}
+        $split=@{Id='split';Aliases=@('multi');Files=@('test.Q4_K_M-00001-of-00002.gguf','test.Q4_K_M-00002-of-00002.gguf');Backend='llama';Type='model';Policy=@{Mode='persistent';Tiers=@(1,2)}}
+        foreach($e in @($voice,$split)) {
+            foreach($file in $e.Files){[IO.File]::WriteAllText((Join-Path $hot $file),'abc')}
+            $e.Manifest=New-LaisAdoptionManifest $e $hot 6>$null
+            Add-LaisCatalogModel $cat $e
+        }
+        Add-LaisCatalogModel $cat @{Id='legacy';Aliases=@();Files=@('legacy.bin');Backend='whisper';Type='asset'}
+        Save-LaisCatalog $cat $root
+        $cat=Load-LaisCatalog $root
+        $original=Get-LaisFileSha256 (Get-LaisCatalogPath $root) 6>$null
+        foreach($cmd in @('model rename speak next','model unregister voice','sync --demote multi')){
+            Invoke-LifeCase "$cmd --plan"
+            Invoke-LifeCase "$cmd --apply"
+        }
+        if ($control.Cold -or (Get-LaisPlainItem (Join-Path $root '.lais-storage.lock')) -or $original -cne (Get-LaisFileSha256 (Get-LaisCatalogPath $root) 6>$null)){throw 'plan/refusal'}
+        $control.Yes=$true
+        $rename='model rename speak next --apply'
+        Assert-LaisRejected { Invoke-LifeCase $rename }
+        Assert-LaisRejected { Invoke-LifeCase 'sync --demote multi --apply' }
+        [IO.File]::WriteAllText($marker,$cfg.WarmMarker)
+        $lock=Get-LaisStorageLock $root
+        try { Assert-LaisRejected { Invoke-LifeCase $rename } } finally { $lock.Dispose() }
+        $control.Busy=$true
+        Assert-LaisRejected { Invoke-LifeCase 'model unregister voice --apply' }
+        $control.Busy=$false
+        foreach($target in 'multi','speak','split','voice'){ Assert-LaisRejected { Invoke-LifeCase "model rename speak $target --plan" } }
+        Write-Host '  L/02 Demote: Fehler erwartet bei Platz, Kollision, Quellhash und 5 Unterbrechungen; Recovery ohne Cold.'
+        $demote='sync --demote multi --apply'
+        [IO.File]::WriteAllText($marker,('f'*32))
+        Assert-LaisRejected { Invoke-LifeCase $demote }
+        [IO.File]::WriteAllText($marker,$cfg.WarmMarker)
+        Assert-LaisRejected { Find-LaisWarmRoot $cfg @($root,$root) }
+        Assert-LaisRejected { Invoke-LifeCase 'sync --demote legacy --plan' }
+        $control.Free=0
+        Assert-LaisRejected { Invoke-LifeCase $demote }
+        $control.Free=4GB
+        $dest=Join-Path $warm $split.Files[0]
+        [IO.File]::WriteAllText($dest,'bad')
+        Assert-LaisRejected { Invoke-LifeCase $demote }
+        if ([IO.File]::ReadAllText($dest) -cne 'bad'){throw 'overwrite'}
+        [IO.File]::WriteAllText($dest,'abc')
+        $src=Join-Path $hot 'voice.bin'
+        [IO.File]::WriteAllText($src,'bad')
+        Assert-LaisRejected { Invoke-LifeCase 'sync --demote voice --apply' }
+        [IO.File]::WriteAllText($src,'abc')
+        foreach($phase in 'journal','part','published','verified','commit'){
+            $second=Join-Path $warm $split.Files[1]
+            [IO.File]::Delete($second)
+            $control.Stop=$phase
+            Assert-LaisRejected { Invoke-LifeCase $demote }
+            $control.Stop=''
+            if ($phase -eq 'part') {
+                $tx=ConvertFrom-Json (Read-LaisSmallMetadata (Get-LaisTxnPath $split $warm))
+                $foreign=Join-Path (Join-Path $warm ('.lais-stage-'+$tx.token)) 'foreign'
+                [IO.File]::WriteAllText($foreign,'keep')
+                Assert-LaisRejected { Invoke-LifeCase "$demote --recover" }
+                if ([IO.File]::ReadAllText($foreign) -cne 'keep'){throw 'foreign content'}
+                [IO.File]::Delete($foreign)
+            }
+            Invoke-LifeCase "$demote --recover"
+            if ([IO.File]::ReadAllText($second) -cne 'abc'){throw 'demote'}
+        }
+        Invoke-LifeCase $demote
+        Invoke-LifeCase 'sync --demote voice --apply'
+        if ($control.Cold -or [IO.File]::ReadAllText($src) -cne 'abc'){throw 'demote touched Cold/source'}
+        Write-Host '  L/03 Alte/neue Journale, Alias und Epoch. Erwartete Abbrueche bei Intent, Epoch, Katalog, Abschluss.'
+        foreach($id in 'voice','next'){
+            $pending=Get-LaisTxnPath @{Id=$id} $cold
+            [IO.File]::WriteAllText($pending,'unknown')
+            Assert-LaisRejected { Invoke-LifeCase $rename }
+            [IO.File]::Delete($pending)
+        }
+        $side=Join-Path $cold 'voice.bin.sha256'
+        [IO.File]::WriteAllText($side,'untouched')
+        $null=Write-LaisManagedUsage $logs @{CatalogId='voice';Tier=1} @{} $true
+        Write-LaisResidence $cat.Models.voice $hot
+        $journal=Join-Path $root '.lais-lifecycle.json'
+        foreach($phase in 'intent','epoch','catalog','complete'){
+            $control.Stop=$phase
+            Assert-LaisRejected { Invoke-LifeCase $rename }
+            Assert-LaisRejected { Load-LaisCatalog $root }
+            $saved=Read-LaisSmallMetadata $journal
+            [IO.File]::WriteAllText($journal,$saved.Replace('next','fake'))
+            Assert-LaisRejected { Invoke-LifeCase "$rename --recover" }
+            [IO.File]::WriteAllText($journal,$saved)
+            Assert-LaisRejected { Invoke-LifeCase 'model unregister speak --apply --recover' }
+            $control.Stop='intent' # re-interrupt recovery before it can advance, even after publication
+            Assert-LaisRejected { Invoke-LifeCase "$rename --recover" }
+            $control.Stop=''
+            Invoke-LifeCase "$rename --recover"
+            Assert-LaisRejected { Invoke-LifeCase "$rename --recover" }
+            $now=Load-LaisCatalog $root
+            if ((Find-LaisCatalogIdByAlias $now 'speak') -ne 'next' -or $now.Models.voice -or $now.Models.next.Registered -ne $cat.Models.voice.Registered){throw 'rename'}
+            Invoke-LifeCase 'model rename next voice --apply'
+        }
+        Invoke-LifeCase 'model rename multi renamed --apply'
+        $m=(Load-LaisCatalog $root).Models.renamed
+        if ($m.Policy.Mode -ne 'persistent' -or (Get-LaisBundleFingerprint $m) -cne (Get-LaisBundleFingerprint $split)){throw 'split'}
+        Write-Host '  L/04 Unregister ID/Alias und Legacy; alte Belege bleiben ungueltig.'
+        Invoke-LifeCase 'model unregister speak --apply'
+        Invoke-LifeCase 'model unregister legacy --apply'
+        Invoke-LifeCase 'model unregister renamed --apply'
+        $now=Load-LaisCatalog $root
+        if($now.Models.Count -or [IO.File]::ReadAllText($side) -cne 'untouched'){throw 'unregister'}
+        Add-LaisCatalogModel $now $voice
+        Save-LaisCatalog $now $root
+        $ret=(Load-LaisCatalog $root).Models.voice
+        if ((Get-LaisUsage $root ([DateTime]::UtcNow) 7).Count -or (Get-LaisResidence $ret $hot) -ne [DateTime]::MaxValue -or [IO.File]::ReadAllText($src) -cne 'abc'){throw 'retired evidence'}
+        Write-Host 'OK. Lifecycle: 4 Szenarien.'
+    } finally { if([IO.Directory]::Exists($root)){[IO.Directory]::Delete($root,$true)} }
+}
+
+function Test-LaisProbeEnrollment {
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('lais-probes-'+[guid]::NewGuid().ToString('N'))
+    $tools=Join-Path $root 'tools';$ref=Join-Path $root 'reference';$work=Join-Path $root 'new model 42'
+    $ProjectDir=$work
+    $control=@{Yes=$false;Calls=0}
+    function Confirm-Lais { $control.Yes }
+    try {
+        Write-Host '  F/01 Lokale Registrierung, Plan, Ablehnung, Legacy und ungueltige Pfade (synthetische Arbeitskopien).'
+        foreach($d in @($tools,$ref)){[void][IO.Directory]::CreateDirectory($d)}
+        $defaults=Get-LaisFixtureSettings $tools
+        if ($defaults.work.Count -ne 4 -or $defaults.reference -in $defaults.work){throw 'legacy'}
+        Assert-LaisRejected { Get-LaisApprovedProbe $tools }
+        foreach($p in @('\\server\share','C:\','C:\dir\..\other','C:\foo.','c:\bad*','C:\short~1')){Assert-LaisRejected { Assert-LaisFixturePath $p }}
+        Assert-LaisRejected { Assert-LaisSeparatePaths @($ref,$ref.ToUpperInvariant()) }
+        Assert-LaisRejected { Assert-LaisSeparatePaths @($ref,(Join-Path $ref 'nested')) }
+        Assert-LaisRejected { Read-LaisOptions @('bench','fixtures','--work',$work,'--apply') }
+        $source=Join-Path $SelfFolder 'fixtures\probe-c89'
+        if (!(Get-LaisPlainItem $source)) {
+            # Installed two-file starter: internal synthetic inputs only.
+            $synthetic=[ordered]@{}
+            foreach($key in (Get-LaisProbeBaseline).Keys){
+                $p=Join-Path $ref $key
+                [IO.File]::WriteAllText($p,('fake '+$key+'{'+[Environment]::NewLine+'}'+[Environment]::NewLine))
+                $synthetic[$key]=Get-LaisFileSha256 $p 6>$null
+            }
+            function Get-LaisProbeBaseline { $synthetic }
+        } else {
+            $null=Get-LaisProbeSnapshot $source $true
+            foreach($key in (Get-LaisProbeBaseline).Keys){[IO.File]::Copy((Join-Path $source $key),(Join-Path $ref $key))}
+        }
+        foreach($key in (Get-LaisProbeBaseline).Keys){Write-Host ("    "+$key+" "+(Get-Item -LiteralPath (Join-Path $ref $key)).Length+" B")}
+        $words=@('bench','fixtures','--work',$work,'--reference',$ref,'--prepare')
+        Invoke-LaisBenchmark (Read-LaisOptions ($words+'--plan')) $tools 6>$null
+        $enroll=Read-LaisOptions ($words+'--apply')
+        Invoke-LaisBenchmark $enroll $tools 6>$null
+        if ([IO.Directory]::Exists($work)){throw 'plan/decline'}
+        $control.Yes=$true
+        Invoke-LaisBenchmark $enroll $tools 6>$null
+        Assert-LaisRejected { Invoke-LaisBenchmark $enroll $tools 6>$null }
+        $proof=Get-LaisApprovedProbe $tools
+        Write-Host '  F/02 Erwartete Ablehnungen bei Drift und defekter Konfiguration.'
+        foreach($key in (Get-LaisProbeBaseline).Keys){
+            $p=Join-Path $work $key
+            [IO.File]::AppendAllText($p,'x')
+            Assert-LaisRejected { Get-LaisApprovedProbe $tools }
+            [IO.File]::Copy((Join-Path $ref $key),$p,$true)
+        }
+        $config=Join-Path $tools 'benchmark.json'
+        $saved=[IO.File]::ReadAllText($config)
+        foreach($bad in '{}','{"schema":1,"schema":1}',($saved.Replace('"schema":  1','"schema":  2') -replace '"schema":\s*1','"schema":2')){
+            [IO.File]::WriteAllText($config,$bad)
+            Assert-LaisRejected { Get-LaisApprovedProbe $tools }
+        }
+        [IO.File]::WriteAllText($config,$saved)
+        if ((Get-LaisApprovedProbe $tools).Proof -cne $proof.Proof){throw 'fixture identity'}
+        Write-Host 'OK. Fixtures: 2 Szenarien.'
+        Write-Host '  E/01 Simulierte Agenten/Compiler: Erfolg, Header, Templatefehler, Prozessfehler, Abbruch, Drift.'
+        function Get-LaisAgent { @{Id='apogee';Exe=(Join-Path $ref 'check.c');Source='tools'} }
+        function Get-LaisAgentPreflight { @{Manifest=@{skills=@()};Paths=@{gcc=(Join-Path $ref 'check.c')}} }
+        function Assert-LaisSelectedAgentReady {}
+        function Get-LaisToolOutput { @{Lines=@('test 1.0.0');Exit=0} }
+        function Get-LaisBenchFault {if ($control.Mode -eq 'template'){return 'template_role'}}
+        function Read-Host {return ''}
+        function Invoke-LaisSelectedAgent {
+            $control.Calls++
+            if ($control.Mode -eq 'abort'){throw 'interrupted'}
+            $script:AgentExit=if($control.Mode -eq 'process'){9}else{0}
+            $p=Join-Path $work 'range.c'
+            $text=[IO.File]::ReadAllText($p)
+            if ($control.Mode -ne 'template'){
+                $text=$text.Replace('{',"{ /* mock revision */")
+                if ($control.Mode -eq 'header'){$text="#include <limits.h>"+[Environment]::NewLine+$text}
+                [IO.File]::WriteAllText($p,$text)
+            }
+        }
+        function Invoke-LaisC89Check($Compiler,$Folder,$LogDir,$Phase) {
+            $ok=($Phase -eq 'after' -and $control.Mode -ne 'template')
+            $hash=Get-LaisFileSha256 (Join-Path $Folder 'range.c')
+            if ($control.Mode -eq 'drift' -and $Phase -eq 'after'){[IO.File]::AppendAllText((Join-Path $Folder 'AGENTS.md'),'x')}
+            @{fresh=$true;source_sha256=$hash;compile_exit=0;test_exit=$(if($ok){0}else{1});reproduced=(!$ok);passed=$ok}
+        }
+        $opt=Read-LaisOptions @('bench','coding','--agent','apogee','--cache','warm')
+        foreach($mode in 'pass','header','template','process','abort','drift'){
+            $control.Mode=$mode
+            $r=[ordered]@{}
+            Initialize-LaisRun $r
+            if ($r.final -or $r.accepted -or !$r.run_id){throw 'in progress'}
+            if ($mode -eq 'pass') {
+                Invoke-LaisCodingBenchmark $opt $tools $r $root 6>$null
+                if (!$r.accepted -or !$r.final -or $null -eq $r.ttcs_s -or !$r.scope){throw 'mock pass'}
+            } else {
+                Assert-LaisRejected { Invoke-LaisCodingBenchmark $opt $tools $r $root 6>$null }
+                if (!$r.outcome){Complete-LaisRun $r $false}
+                if ($r.accepted -or $null -ne $r.ttcs_s){throw 'false TTCS'}
+                if ($mode -eq 'header' -and ($r.scope -or !$r.postcheck.passed)){throw 'header scope'}
+                if ($mode -eq 'template' -and $r.outcome -ne 'template_role'){throw 'template'}
+                if ($mode -eq 'process' -and $r.outcome -ne 'agent_process'){throw 'exit'}
+                if ($mode -eq 'abort' -and $r.final){throw 'interruption'}
+            }
+            foreach($key in (Get-LaisProbeBaseline).Keys){[IO.File]::Copy((Join-Path $ref $key),(Join-Path $work $key),$true)}
+        }
+        if ($control.Calls -ne 6){throw 'unexpected retry'}
+        Write-Host '  E/02 Provenienz, unbekannte Werte, getrennte Revisionen, kalte Abnahme, Konflikte, Trunkierung.'
+        $counter=New-LaisMetric 2 'operator'
+        Add-LaisMetricCorrection $counter 1
+        if ($counter.value -ne 2 -or $counter.corrections[0].value -ne 1 -or (New-LaisMetric $null 'operator').source -ne 'unknown'){throw 'metrics'}
+        foreach($bad in -1,0.5,'1',1000000){Assert-LaisRejected {New-LaisMetric $bad 'operator'}}
+        foreach($case in 'stale','conflict','contract','output_limit','unknown'){
+            $r=@{};Initialize-LaisRun $r
+            $r.elapsed_to_validation_s=2;$r.agent_exit=0;$r.scope=$true;$r.input_files_unchanged=$true;$r.candidate_sha256='test'
+            $r.precheck=@{reproduced=$true}
+            $r.postcheck=@{fresh=($case -ne 'stale');source_sha256='test';passed=($case -ne 'conflict');compile_exit=0;test_exit=0}
+            if($case -eq 'conflict'){$r.native_outcome='passed';$r.postcheck.compile_exit=1}
+            if($case -eq 'contract'){$r.contract_probe='failed'}
+            if($case -eq 'output_limit'){$r.termination='output_limit';$r.automatic_continuations=3}
+            if($case -eq 'unknown'){$r.reported_failure='unknown'}
+            Complete-LaisRun $r $true
+            if ($r.accepted -or $null -ne $r.ttcs_s){throw "gate $case"}
+        }
+        $reported=@{metrics=@{};operator_confirmation=@{};capabilities=@{skills=@(@{id='sample'})}}
+        function Read-Host($Question){
+            switch -Wildcard ($Question){
+                'Autonome*' {'3'}
+                'Korrigierende*' {'0'}
+                'Manuelle Freigaben*' {'1'}
+                'Im Agenten*' {'pwsh'}
+                'Bestaetigte geladene*' {'sample'}
+                'Vorabhinweis*' {'confirmed'}
+                default {''}
+            }
+        }
+        $control.Yes=$false
+        Read-LaisEvidence $reported 6>$null
+        if ($reported.metrics.autonomous.value -ne 3 -or $reported.metrics.guidance.value -ne 0 -or
+            $reported.metrics.approvals.value -ne 1 -or $reported.operator_confirmation.tool_shell -ne 'pwsh' -or
+            $reported.operator_confirmation.loaded_skills[0] -ne 'sample'){throw 'reported metrics'}
+        Write-Host 'OK. Evidenz: 2 Szenarien.'
+
+    } finally { if([IO.Directory]::Exists($root)){[IO.Directory]::Delete($root,$true)} }
+}
+
+function Test-LaisOpenCodeVersions {
+    Write-Host '  OC/01 OpenCode 2.6.6/2.6.7 mit Bun 1.4.4. Synthetische opencode.exe (3 B), kein Prozess.'
+    $tmp=Join-Path $env:TEMP ('lais-oc-test-'+[guid]::NewGuid().ToString('N'))
+    $null=New-Item $tmp -ItemType Directory
+    $exe=Join-Path $tmp 'opencode.exe'
+    $pkg=@(Get-LaisPackages)[1]
+    $control=@{calls=0;exit=0;stderr=0;error=$false;allow=$false}
+    function Get-LaisOpenCodeMetadata {return @{ProductName='Bun';ProductVersion='1.4.4'}}
+    function Invoke-LaisOpenCodeVersionProcess($Exe) {
+        $control.calls++
+        if ($control.error){throw 'Timeout (30 s).'}
+        return @{Exit=$control.exit;Stdout=$control.text;StderrBytes=$control.stderr}
+    }
+    function Get-LaisAgentProcesses {}
+    function Confirm-Lais {return $control.allow}
+    function Get-LaisCapabilities {return @{Paths=@{opencode=$exe};Manifest=@{tools=@();blocked=@()}}}
+    try {
+        [IO.File]::WriteAllText($exe,'abc')
+        $o=@{Agent='opencode';Plan=$true}
+        $null=Get-LaisAgentPreflight $o $tmp 6>$null
+        if ($control.calls){throw 'Plan hat Versionsprozess gestartet.'}
+        $o.Plan=$false
+        Assert-LaisRejected { Get-LaisOpenCodeEvidence $exe -FromPath }
+        Assert-LaisRejected { Get-LaisOpenCodeEvidence $exe -ExpectedHash ('0'*64) }
+        if ($control.calls){throw 'Unberechtigte Abfrage.'}
+        foreach($v in '2.6.7','2.6.6'){
+            $control.text='opencode v'+$v+[char]13+[char]10
+            $cap=Get-LaisAgentPreflight $o $tmp 6>$null
+            $agent=Get-LaisAgent opencode $tmp $cap
+            $proof=$agent.OpenCodeProof
+            if ($proof.program_version -cne $v -or $proof.product_version -cne '1.4.4' -or
+                $proof.runtime -cne 'Bun' -or $proof.exe_sha256 -cne (Get-LaisFileSha256 $exe) -or
+                $proof.state -cne 'documented' -or (Invoke-LaisUpdateProbe $pkg $exe) -cne ('v'+$v)){throw 'OpenCode-Version'}
+        }
+        Write-Host '  OC/02 Inkompatible, unklare und gescheiterte Abfragen. Ablehnung erwartet.'
+        $bad=@('','1.4.4','Bun 1.4.4','opencode v1.4.4','opencode v3.0.0','opencode v2.6','opencode v02.6.7',
+            'opencode v2.6.7-beta','opencode v2.6.7 extra',('opencode v2.6.7'+[char]0))
+        $bad+=@(('opencode v2.6.7'+[char]10+'opencode v2.6.6'),('opencode v2.6.7'+[char]10+'opencode v2.6.7'),
+            ('opencode v2.6.7'+[char]10+'opencode v1.4.4'),('x'*257))
+        foreach($value in $bad){
+            $control.text=$value
+            Assert-LaisRejected { Get-LaisAgentPreflight $o $tmp 6>$null }
+            Assert-LaisRejected { Invoke-LaisUpdateProbe $pkg $exe }
+        }
+        $control.text='opencode v2.6.7'
+        foreach($field in 'exit','stderr','error'){
+            $control[$field]=1
+            Assert-LaisRejected { Get-LaisOpenCodeEvidence $exe }
+            $control[$field]=0
+        }
+        Write-Host '  OC/03 Isolierte Umgebung, geaenderte EXE und fehlender Beleg. Kein Agentenstart.'
+        $si=New-LaisOpenCodeProbeInfo $exe $tmp
+        if ($si.UseShellExecute -or $si.Arguments -cne '--version' -or $si.WorkingDirectory -cne $tmp -or
+            $si.EnvironmentVariables['OPENCODE_DISABLE_AUTOUPDATE'] -cne 'true' -or
+            $si.EnvironmentVariables['OPENCODE_DISABLE_MODELS_FETCH'] -cne 'true' -or
+            $si.EnvironmentVariables.ContainsKey('LAIS_SELF') -or $si.EnvironmentVariables.ContainsKey('OPENAI_API_KEY')){throw 'Umgebung'}
+        [IO.File]::WriteAllText($exe,'xyz')
+        Assert-LaisRejected { Invoke-LaisSelectedAgent $o $agent }
+        $agent.OpenCodeProof=$null
+        Assert-LaisRejected { Invoke-LaisSelectedAgent $o $agent }
+        Write-Host "OK. OC/01 bis OC/03. $($bad.Count) unzulaessige Versionsausgaben."
+    } finally {[IO.Directory]::Delete($tmp,$true)}
+}
+
+function Test-LaisCapabilities {
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('lais-cap space-'+[guid]::NewGuid().ToString('N'))
+    $ProjectDir=$root
+    $dir=Join-Path $root 'bin space'
+    function Get-LaisSearchFolders { $dir }
+    function Get-LaisAgentProcesses {}
+    function Invoke-LaisFakeChild {
+        if ($env:CRUSH_CLIENT_SERVER -ne '0'){throw 'env'}
+        if ($fail){throw 'simulated failure'}
+        $script:LASTEXITCODE=0
+    }
+    try {
+        Write-Host '  K/01 Lokale EXE-Attrappen (je 4 B), Alias, Skills, Datenschutz und Pflichtwerkzeuge.'
+        [void][IO.Directory]::CreateDirectory($dir)
+        foreach($key in 'rg','where','find','crush'){[IO.File]::WriteAllText((Join-Path $dir ($key+'.exe')),'fake')}
+        $skill=Join-Path $root '.claude\skills\execution-environment'
+        [void][IO.Directory]::CreateDirectory($skill)
+        [IO.File]::WriteAllText((Join-Path $skill 'SKILL.md'),'name: execution-environment')
+        $opt=Read-LaisOptions @('capabilities','--agent','crush','--json','--plan')
+        Assert-LaisRejected { Read-LaisOptions @('capabilities','--agent','invalid') }
+        Assert-LaisRejected { Read-LaisOptions @('capabilities','--apply') }
+        $a=Get-LaisCapabilities $opt $root
+        $json=Show-LaisCapabilities $a.Manifest $true
+        $obj=ConvertFrom-Json $json
+        if (!$opt.Json -or !$opt.Plan -or $obj.blocked.Count -or $obj.tool_shell -or $obj.loaded_skills -or
+            $a.Paths.grep -or !$a.Paths.rg -or !$a.Paths.where -or !$a.Paths.find -or $a.Paths.wsl -or
+            $obj.skills[0].sha256.Length -ne 64 -or $json -like '*lais-cap*' -or $json.Length -gt 24576 -or
+            $json -cne (Show-LaisCapabilities (Get-LaisCapabilities $opt $root).Manifest $true)){throw 'capability JSON'}
+        $opt.Plan=$false
+        Assert-LaisRejected { Get-LaisAgentPreflight $opt $root $true 6>$null }
+        Write-Host '  K/02 Fehler/UNKNOWN, Versionsbeleg, WSL ohne Freigabe und Prozessumgebung nach Erfolg/Fehler.'
+        function Find-LaisApplication($Id,$Folders){
+            switch($Id){
+                'gcc' {return @{state='available';path=(Join-Path $dir 'gcc.exe');version='10.3.0'}}
+                'wsl' {return @{state='available';path=(Join-Path $dir 'wsl.exe')}}
+                'rg' {throw [UnauthorizedAccessException]::new()}
+                default {return 'unexpected'}
+            }
+        }
+        $b=(Get-LaisCapabilities $opt $root).Manifest
+        if (($b.tools | Where-Object id -eq 'gcc').file_version -ne '10.3.0' -or ($b.tools | Where-Object id -eq 'rg').state -ne 'unknown' -or
+            ($b.tools | Where-Object id -eq 'wsl').role -ne 'not authorized' -or ($b.tools | Where-Object id -eq 'grep').state -ne 'unknown'){throw 'discovery'}
+        $savedEnv=$env:CRUSH_CLIENT_SERVER
+        $fake=@{Id='crush';Exe='Invoke-LaisFakeChild'}
+        foreach($fail in $false,$true){
+            if($fail){Assert-LaisRejected { Invoke-LaisSelectedAgent $opt $fake }}
+            else {Invoke-LaisSelectedAgent $opt $fake}
+            if($env:CRUSH_CLIENT_SERVER -cne $savedEnv){throw 'environment restoration'}
+        }
+        Write-Host 'OK. Capabilities: 2 Szenarien.'
+    } finally {if([IO.Directory]::Exists($root)){[IO.Directory]::Delete($root,$true)}}
+}
+
+function Test-LaisCacheProfiles {
+    Write-Host '  P/01 Cache-RAM/Slot/Versionshilfe, Kontext, Reserven und Speicherdruck (synthetisch).'
+    $v=@{Exit=0;Lines=@('version: 12345 (fixture)')}
+    $h=@{Exit=0;Lines=@('--cache-ram N   max cache size in MiB (0 = disable)','--cache-prompt')}
+    if ((Read-LaisOptions @('doctor')).CacheRam -ne 1024){throw 'cache default'}
+    foreach($n in '0','1024','4096','16384'){
+        $opt=Read-LaisOptions @('start','--cache-ram',$n,'--plan')
+        $argv=@(Get-LaisServerArgs $opt 'Vulkan0' $SelfFolder)
+        if ($argv[[array]::IndexOf($argv,'--cache-ram')+1] -cne $n -or $argv[[array]::IndexOf($argv,'--parallel')+1] -ne '1'){throw 'cache args'}
+        if ((Get-LaisCacheSupport $v $h $opt.CacheRam) -ne '12345'){throw 'cache help'}
+    }
+    foreach($n in '-1','00','1.0','+2','16385','9999999999','2GiB'){Assert-LaisRejected {Read-LaisOptions @('doctor','--cache-ram',$n)}}
+    Assert-LaisRejected {Read-LaisOptions @('agent','--cache-ram','1')}
+    Assert-LaisRejected {Read-LaisOptions @('bench','cache','--cache','warm')}
+    Assert-LaisRejected {Get-LaisCacheSupport $v @{Exit=0;Lines=@('--cache-ram N MiB','--cache-prompt')} 0}
+    Assert-LaisRejected {Get-LaisCacheSupport $v @{Exit=0;Lines=@('--other')} 1}
+    $session=@{startup=@{memory=@{n_ctx=65536}}}
+    Assert-LaisRejected {Assert-LaisAgentWindow $session 131072 4096}
+    Assert-LaisRejected {Assert-LaisAgentWindow $session 4096 4096}
+    Assert-LaisAgentWindow $session 65536 8192 6>$null
+    $report=Get-LaisProfileReport @{} @{pressure=$true;cpu_buffer_fallback=@('observed')}
+    if (!$report.cpu_fallback -or $report.capacity -ne 'pressure' -or $null -ne $report.effective_context){throw 'profile'}
+    Write-Host '  P/02 Fuenf simulierte Cache-Anfragen, getrennte Phasen, fehlende/mehrdeutige Daten und Redaktion.'
+    function Invoke-LaisHttp {
+        @{Status=200;Json=@{choices=@(@{finish_reason='stop'})};Telemetry='{"prompt":"secret","timings":{"prompt_n":3,"cache_n":2,"prompt_ms":1.5,"predicted_ms":4}}'}
+    }
+    $r=@{}
+    Invoke-LaisCacheSequence $r 6>$null
+    if (!$r.accepted -or $r.scenarios.Count -ne 5 -or $r.scenarios[4].scenario -ne 'compaction_resume' -or
+        $r.scenarios[2].reused_tokens -ne 2 -or $r.scenarios[0].prefill_ms -ne 1.5 -or $null -ne $r.scenarios[1].ttft_ms -or
+        (ConvertTo-Json $r -Depth 10) -match 'secret|alpha beta'){throw 'cache measurements'}
+    foreach($json in '{}','{"timings":{"prompt_n":2,"prompt_n":3}}','{"timings":{"prompt_n":-1,"cache_n":"1"}}'){
+        $row=Get-LaisCacheMeasurement 'append' $json 1
+        if ($null -ne $row.evaluated_tokens -or $null -ne $row.reused_tokens){throw 'invalid telemetry'}
+    }
+    Write-Host 'OK. Cache: 2 Szenarien.'
+}
+
+function Test-LaisStrictManifest {
+    Write-Host '  R/01 Manifest: synthetisches sample.bin (asset, 1 B), Typ-, Hash- und Mitgliedsfehler erwartet.'
+    $entry=@{Id='sample';Files=@('sample.bin');Backend='whisper';Type='asset'}
+    $good=@{Name='sample.bin';Role='asset';Sha256=('A'*64);Bytes=1}
+    $entry.Manifest=@($good)
+    $null=Get-LaisBundleFingerprint $entry
+    foreach($case in 'list','empty','null','other','lf','name','bytes','extra') {
+        $record=$good.Clone()
+        switch($case) {
+            'list' {$record.Role=@('asset')}
+            'empty' {$record.Role=@()}
+            'null' {$record.Role=$null}
+            'other' {$record.Role='main'}
+            'lf' {$record.Sha256+=[char]10}
+            'name' {$record.Name='another.bin'}
+            'bytes' {$record.Bytes='1'}
+            'extra' {$record.Type='whisper'}
+        }
+        $entry.Manifest=@($record)
+        Assert-LaisRejected { Add-LaisCatalogModel (New-LaisCatalog) $entry }
+        Assert-LaisRejected { Get-LaisBundleFingerprint $entry }
+    }
+}
+
+function Test-LaisJournalIntegrity {
+    Write-Host '  R/02 Lokaler Transaktionsbeleg, simuliertes sample.bin (asset, 1 B), manipulierte Journale muessen erhalten bleiben.'
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('lais-journal-'+[guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($root)
+    try {
+        $entry=@{Id='sample';Files=@('sample.bin');Backend='whisper';Type='asset';Manifest=@(@{Name='sample.bin';Role='asset';Sha256=('A'*64);Bytes=1})}
+        $tx=Open-LaisTransaction $entry $root 'copy-1-2' $false
+        $original=Read-LaisSmallMetadata $tx.Path
+        foreach($case in 'wrong-type','empty-action','empty-fingerprint','empty-id','array-token','new-token','replacement','unknown'){
+            $j=ConvertFrom-Json $original
+            switch($case) {
+                'wrong-type' {$j.schema=[string]$j.schema}
+                'empty-action' {$j.action=@()}
+                'empty-fingerprint' {$j.fingerprint=@()}
+                'empty-id' {$j.id=@()}
+                'array-token' {$j.token=@($j.token)}
+                'new-token' {$j.token=[guid]::NewGuid().ToString('N')}
+                'replacement' {$j.action='wrong'}
+                'unknown' {$j | Add-Member -NotePropertyName extra -NotePropertyValue 1}
+            }
+            $bad=ConvertTo-Json $j
+            [IO.File]::WriteAllText($tx.Path,$bad,$Utf8)
+            Assert-LaisRejected { Open-LaisTransaction $entry $root 'copy-1-2' $true }
+            Assert-LaisRejected { Close-LaisTransaction $tx }
+            if ((Read-LaisSmallMetadata $tx.Path) -cne $bad -or ![IO.Directory]::Exists($tx.Stage)){throw 'Fremder Zustand veraendert.'}
+        }
+        [IO.File]::WriteAllText($tx.Path,$original,[Text.Encoding]::UTF8)
+        Assert-LaisRejected { Open-LaisTransaction $entry $root 'copy-1-2' $true }
+        Assert-LaisRejected { Close-LaisTransaction $tx }
+        [IO.File]::WriteAllText($tx.Path,$original,$Utf8)
+        $again=Open-LaisTransaction $entry $root 'copy-1-2' $true
+        Close-LaisTransaction $again
+        if (@(Get-ChildItem -LiteralPath $root -Force).Count){throw 'Transaktion nicht abgeschlossen.'}
+    } finally { [IO.Directory]::Delete($root,$true) }
+}
+
+function Test-LaisResultIntegrity {
+    Write-Host '  R/03 Synthetische Laufdaten, Kontrolllauf und erwartete Ablehnung bei geaenderten Lauf-, Hash-, Status- und Zeitwerten.'
+    foreach($case in 'ok','changed-id','negative-time','string-bool','missing-pre-exit','already-finished','invalid-hash','stale-source','failed-pre','wrong-agent-exit','wrong-test-exit'){
+        $r=[ordered]@{}
+        Initialize-LaisRun $r
+        $id=$r.run_id
+        $r.phase='validation'
+        $r.elapsed_to_validation_s=2;$r.agent_elapsed_s=1;$r.agent_exit=0
+        $r.scope=$true;$r.input_files_unchanged=$true;$r.reference_unchanged=$true;$r.test_identical=$true
+        $r.candidate_sha256='B'*64
+        $r.baseline=@{'range.c'=('A'*64)}
+        $r.precheck=@{reproduced=$true;passed=$false;fresh=$true;compile_exit=0;test_exit=1;source_sha256=('A'*64)}
+        $r.postcheck=@{fresh=$true;source_sha256=$r.candidate_sha256;passed=$true;compile_exit=0;test_exit=0}
+        switch($case) {
+            'changed-id' {$r.run_id=[guid]::NewGuid().ToString('N')}
+            'negative-time' {$r.elapsed_to_validation_s=-1}
+            'string-bool' {$r.postcheck.passed='false'}
+            'missing-pre-exit' {$r.precheck.Remove('test_exit')}
+            'already-finished' {$r.status='interrupted';$r.final=$true}
+            'invalid-hash' {$r.candidate_sha256='bogus';$r.postcheck.source_sha256='bogus'}
+            'stale-source' {$r.candidate_sha256=$r.precheck.source_sha256;$r.postcheck.source_sha256=$r.candidate_sha256}
+            'failed-pre' {$r.precheck.compile_exit=1}
+            'wrong-agent-exit' {$r.agent_exit='0'}
+            'wrong-test-exit' {$r.postcheck.test_exit='0'}
+        }
+        Complete-LaisRun $r $true $id
+        if ($case -eq 'ok'){
+            if (!$r.accepted -or !$r.final -or $r.ttcs_s -ne 2){throw 'Positivkontrolle Laufstatus.'}
+        } elseif ($r.accepted -or $null -ne $r.ttcs_s){throw "Falsche Abnahme: $case"}
+    }
+}
+
+function Test-LaisObservationConflicts {
+    Write-Host '  R/04 Synthetische Startmeldungen mit widerspruechlichen und wiederholten KV-, RAM- und Kontextwerten.'
+    $a='llama_kv_cache: K (f16) V (f16)'
+    $b='llama_kv_cache: K (q4_0) V (q4_0)'
+    $u='prompt cache limit: 2048 MiB'
+    $v='prompt cache limit: 4096 MiB'
+    $m='srv notify: notifying SSE clients about event ''status_change'' {"event":"status_change","model":"blade-coder","data":{"status":"loaded","memory":{"n_ctx":8192,"devices":[{"kind":"device","name":"Vulkan1","model":1,"context":2,"compute":3}]}}}'
+    $ok=Get-LaisStartupObservation @($a,'model loaded',$u,$m,$u,$m)
+    if ($ok.kv.k -cne 'f16' -or $ok.cache_mib -ne 2048 -or $ok.memory.n_ctx -ne 8192){throw 'Positive Laufzeitevidenz fehlt.'}
+    $bad=Get-LaisStartupObservation @($a,$b,$a,'model loaded',$u,$v,$u,$m,$m.Replace('8192','4096'),$m)
+    $profile=Get-LaisProfileReport @{} $bad
+    if ($profile.capacity -ne 'conflict' -or $profile.conflicts.Count -ne 3 -or $profile.effective_context -or $profile.effective_kv -or $null -ne $profile.effective_cache_mib){throw 'Konflikt nicht erkannt.'}
+    Assert-LaisRejected { Assert-LaisAgentWindow @{startup=$bad} 8192 4096 }
+    Write-Host 'OK. Korrekturpruefungen R/01 bis R/04.'
+}
+
+function Test-LaisReviewCases {
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('lais-review-'+[guid]::NewGuid().ToString('N'))
+    $tools=Join-Path $root 'tools'
+    $ProjectDir=Join-Path $root 'project'
+    $hot=Join-Path $tools 'models'
+    $warm=Join-Path $root 'warm'
+    function Confirm-Lais {return $true}
+    function Assert-LaisStorageIdle {}
+    $fixtureVolume=$root
+    function Get-LaisLocalVolumes {$fixtureVolume}
+    function Get-LaisVolumeIdentity($Path) {$Path}
+    function Get-LaisColdRoot {throw 'Cold forbidden'}
+    function Get-LaisTransferFreeBytes {4GB}
+    function Invoke-LaisTransferCheckpoint($Phase){if ($Phase -eq $stop){throw "injected $Phase"}}
+    try {
+        foreach($p in $ProjectDir,$hot,$warm){[void][IO.Directory]::CreateDirectory($p)}
+        Write-Host '  R/05 Demote und Reclaim mit sample.bin (asset, 3 B), erwartete Pending-Fehler und Wiederaufnahme.'
+        $cfg=New-LaisStorageConfig
+        $cfg.WarmMarker='a'*32;$cfg.WarmRelative='warm'
+        Write-LaisAtomicJson "$tools\storage.json" $cfg
+        [IO.File]::WriteAllText("$warm\.lais-tier2-marker",$cfg.WarmMarker)
+        $cat=New-LaisCatalog
+        $entry=@{Id='sample';Aliases=@('synth');Files=@('sample.bin');Backend='whisper';Type='asset'}
+        [IO.File]::WriteAllText("$hot\sample.bin",'abc')
+        $entry.Manifest=New-LaisAdoptionManifest $entry $hot 6>$null
+        Add-LaisCatalogModel $cat $entry
+        Save-LaisCatalog $cat $tools
+        $words=@('sync','--demote','synth','--apply')
+        $stop='part'
+        $msg=''
+        try {Invoke-LaisSyncCommand (Read-LaisOptions $words) $tools 6>$null}catch{$msg=$_.Exception.Message}
+        if ($msg -notmatch 'Pending:.*injected part.*lais sync --demote synth --apply --recover'){throw "Pending-Hinweis fehlt: $msg"}
+        $stop=''
+        $path=Get-LaisTxnPath $entry $warm
+        $original=Read-LaisSmallMetadata $path
+        $j=ConvertFrom-Json $original
+        $j.id=@()
+        Write-LaisAtomicJson $path $j
+        Assert-LaisRejected {Invoke-LaisSyncCommand (Read-LaisOptions ($words+'--recover')) $tools 6>$null}
+        if ([IO.File]::Exists("$warm\sample.bin") -or ![IO.File]::Exists("$warm\.lais-stage-$($j.token)\sample.bin.part")){throw 'Stage geaendert.'}
+        [IO.File]::WriteAllText($path,$original,$Utf8)
+        Invoke-LaisSyncCommand (Read-LaisOptions ($words+'--recover')) $tools 6>$null
+        $entry=(Load-LaisCatalog $tools).Models.sample
+        $entry.Policy=@{Mode='adaptive'}
+        $stop='quarantined'
+        Assert-LaisRejected {Invoke-LaisBundleReclaim $entry $hot $warm 1 $false 6>$null}
+        $stop=''
+        $path=Get-LaisTxnPath $entry $hot
+        $original=Read-LaisSmallMetadata $path
+        $j=ConvertFrom-Json $original
+        $j.fingerprint=@()
+        Write-LaisAtomicJson $path $j
+        Assert-LaisRejected {Invoke-LaisBundleReclaim $entry $hot $warm 1 $true 6>$null}
+        if ([IO.File]::ReadAllText("$hot\.lais-stage-$($j.token)\sample.bin.part") -cne 'abc' -or
+            [IO.File]::ReadAllText("$warm\sample.bin") -cne 'abc'){throw 'Quarantaene oder Backup geaendert.'}
+        [IO.File]::WriteAllText($path,$original,$Utf8)
+        Invoke-LaisBundleReclaim $entry $hot $warm 1 $true 6>$null
+        if ([IO.File]::Exists($path) -or [IO.File]::ReadAllText("$warm\sample.bin") -cne 'abc'){throw 'Reclaim-Recovery fehlgeschlagen.'}
+
+        Write-Host '  R/06 Startbelege: synthetische Lauf-ID, Austausch, BOM, fehlender Beleg und vorhandenes Ergebnis.'
+        foreach($case in 'valid','id','bytes','missing','collision'){
+            $dir=New-LaisLogFolder $tools 'bench'
+            $r=[ordered]@{}
+            Initialize-LaisRun $r
+            $id=$r.run_id
+            $initial=ConvertTo-Json $r -Depth 10
+            $file="$dir\begin.json"
+            if ($case -ne 'missing'){Write-LaisNewJson $file $r}
+            $r.status='completed';$r.final=$true;$r.accepted=$true;$r.ttcs_s=1
+            if ($case -eq 'id'){[IO.File]::WriteAllText($file,'{"run_id":"other"}')}
+            if ($case -eq 'bytes'){[IO.File]::WriteAllText($file,$initial,[Text.Encoding]::UTF8)}
+            if ($case -eq 'collision'){[IO.File]::WriteAllText("$dir\result.json",'foreign')}
+            if ($case -eq 'valid'){
+                Write-LaisCodingResult $dir $r $id $initial
+                if (!$r.accepted -or $r.begin_sha256 -cne (Get-LaisDigest $initial)){throw 'Startbeleg nicht gebunden.'}
+            } else {
+                Assert-LaisRejected {Write-LaisCodingResult $dir $r $id $initial}
+                $data=[IO.File]::ReadAllText("$dir\result.json")
+                if ($case -eq 'collision'){
+                    if ($data -cne 'foreign'){throw 'Fremder Beleg ersetzt.'}
+                } else {
+                    $bad=ConvertFrom-Json $data
+                    if ($bad.outcome -cne 'integrity' -or $bad.final -or $bad.accepted -or $null -ne $bad.ttcs_s){throw 'Falsche TTCS.'}
+                }
+            }
+        }
+
+        Write-Host '  R/07 Simulierte Fixture-, Loopback- und API-Abbrueche vor Agentenstart, keine Anfrage.'
+        & {
+            function Get-LaisFixtureSettings {return @{reference=$warm;work=@($ProjectDir)}}
+            function Get-LaisApprovedProbe {if($fault -eq 'fixture'){throw 'private'}}
+            function Assert-LaisLoopback {if ($fault -eq 'loopback'){throw 'private'}}
+            function Assert-LaisApi {throw 'private'}
+            foreach($fault in 'fixture','loopback','api'){
+                $raw=''
+                try {Invoke-LaisBenchmark (Read-LaisOptions @('bench','coding','--cache','warm')) $tools 6>$null}
+                catch {$raw=$_.Exception.Message}
+                $f=ConvertFrom-Json $raw
+                $expected=if ($fault -eq 'fixture'){'invalid_preflight'}else{'api'}
+                if ($raw -match 'private' -or $f.status -ne 'invalid' -or $f.outcome -ne $expected -or $f.final -or
+                    $f.accepted -or $f.findings -notcontains ('preflight_'+$fault) -or $f.findings -contains 'log_unavailable' -or
+                    $null -ne $f.ttcs_s){throw "Fehlende Abbruchdiagnose $raw"}
+            }
+        }
+
+        Write-Host '  R/08 Synthetische Geraetenamen und Zugriffsfehler, keine Geraete geoeffnet.'
+        foreach($part in ('LPT'+[char]178+'.log'),'CON .txt',('COM'+[char]185+'.log')){
+            Assert-LaisRejected {Assert-LaisFixturePath (Join-Path $root $part)}
+        }
+        & {
+            function Get-LaisPlainItem {throw [UnauthorizedAccessException]::new()}
+            function Assert-LaisLocalVolume {}
+            if ((Find-LaisApplication 'gcc' @(Get-LaisSearchFolders)).state -ne 'unknown'){throw 'Zugriffsfehler als Abwesenheit gewertet.'}
+        }
+        Write-Host '  R/09 Cache-Hilfe mit widerspruechlicher Null-Semantik und unklaren Versionen (synthetisch).'
+        foreach($bad in '0 = unlimited) --other 0 = off','0 = disable, deprecated, ignored','unsupported',("0 = unlimited)"+[char]10+" 0 = disable other cache")){
+            $h=@{Exit=0;Lines=@(("--cache-ram N MiB ($bad)" -split [char]10))+@('--cache-prompt')}
+            $n=if($bad -eq 'unsupported'){1024}else{0}
+            Assert-LaisRejected {Get-LaisCacheSupport @{Exit=0;Lines=@('version: 12345')} $h $n}
+        }
+        $h=@{Exit=0;Lines=@('--cache-ram N MiB (0 = disable)','--cache-prompt')}
+        Assert-LaisRejected {Get-LaisCacheSupport @{Exit=0;Lines=@('version: unknown')} $h 1024}
+
+        Write-Host '  R/10 Synthetische Serverlogs, kompakte Erfassung und aeltere Zusammenfassung.'
+        $unknown=ConvertTo-Json (Get-LaisProfileReport @{} @{}) -Compress
+        if ($unknown -notmatch '"cpu_fallback":null'){throw 'Unbekannter CPU-Fallback nicht null.'}
+        $dir=New-LaisLogFolder $tools 'server'
+        $lines=@('llama_kv_cache: K (q8_0) V (q8_0)','prompt cache size = 1024 MiB','allocation failed','model loaded')
+        $capture=@{Lines=(New-Object 'System.Collections.Generic.List[string]');Pending=0;Characters=0;Truncated=$false}
+        foreach($line in $lines){Add-LaisStartupRecord $capture $line}
+        [IO.File]::WriteAllLines("$dir\server.log",$lines)
+        Write-LaisJson "$dir\session.json" @{started_utc='2026-01-02T03:04:05Z'}
+        Save-LaisStartupReport $capture $dir 'Vulkan0' $false 6>$null
+        $saved=(ConvertFrom-Json ([IO.File]::ReadAllText("$dir\startup.json"))).observation
+        Write-LaisJson "$dir\startup.json" @{schema=1;capture_truncated=$false;observation=@{pressure=$false}}
+        foreach($obs in $saved,(Get-LaisLatestSession $tools).startup){
+            if (!$obs.pressure -or $obs.kv.k -ne 'q8_0' -or $obs.cache_mib -ne 1024){throw 'Startdaten verloren.'}
+        }
+
+        Write-Host '  R/11 Synthetische Versionen, Vorlagen und Budgetgrenzen 1024 bis 262144, ohne Server.'
+        function Get-LaisListeners {}
+        foreach($ctx in 1024,4096,16384,65536,262144){
+            foreach($agent in 'opencode','crush'){
+                $opt=Read-LaisOptions @('init',$agent,'--ctx',[string]$ctx,'--plan')
+                Invoke-LaisProject $opt $tools 6>$null
+                $reserve=Get-LaisOutputReserve $agent $ctx
+                if ($ctx -ge 16384 -and (($agent -eq 'crush' -and $reserve -ne 4096) -or ($agent -eq 'opencode' -and $reserve -ne 8192))){throw 'Limit.'}
+                Assert-LaisConfiguredWindow $null $ctx $reserve 3>$null 6>$null
+                if ((Get-LaisCrushConfig $ctx) -notmatch ("--default-max-tokens "+(Get-LaisOutputReserve 'crush' $ctx)+"\b")){throw 'Crush-Limit.'}
+                $config=ConvertFrom-Json (Get-LaisProjectConfig $ctx)
+                if ($config.providers.blade.models.'blade-coder'.limit.output -ne (Get-LaisOutputReserve 'opencode' $ctx)){throw 'OpenCode-Limit.'}
+            }
+        }
+        Assert-LaisRejected {Assert-LaisConfiguredWindow $null 4096 4096}
+        if ((Get-LaisLimitContract opencode '1.2.3') -ne 'unsupported' -or (Get-LaisLimitContract opencode '2.5.1') -ne 'documented' -or
+            (Get-LaisLimitContract crush '1.1.0') -ne 'documented' -or (Get-LaisLimitContract crush $null) -ne 'unknown'){throw 'Versionsbindung.'}
+        [IO.File]::WriteAllText("$ProjectDir\opencode.json",(Get-LaisProjectConfig 16384 $true))
+        $legacy=Get-LaisProjectAssessment
+        if ($legacy.State -ne 'template' -or $legacy.Reserve -ne 4096){throw 'Legacy-Limit.'}
+        Write-Host 'OK. Korrekturpruefungen R/05 bis R/11.'
+    } finally { [IO.Directory]::Delete($root,$true) }
+}
+
+function Test-LaisRetirement {
+    $lab=Join-Path ([IO.Path]::GetTempPath()) ('lais-k2-'+[guid]::NewGuid().ToString('N'))
+    $cfg=New-LaisStorageConfig
+    $cfg.HotGoalGiB=0;$cfg.HotReserveGiB=0
+    function Assert-LaisStorageIdle {}
+    function Get-LaisTransferFreeBytes {4GB}
+    function Confirm-Lais {$true}
+    function Invoke-LaisTransferCheckpoint($Phase){
+        if ($Phase -ne $fault.Phase -or $fault.Fired){return}
+        $fault.Fired=$true
+        if ($fault.Mode -eq 'hold') {
+            $fault.Saved=[IO.File]::ReadAllBytes($tx.Path)
+            $fault.Path=$tx.Proof.Path
+            $fault.Handle=[IO.File]::OpenRead($fault.Path)
+        } elseif ($fault.Mode -eq 'drift') {
+            $fault.Path=$tx.Proof.Path
+            $fault.Saved=[IO.File]::ReadAllBytes($fault.Path)
+            [IO.File]::AppendAllText($fault.Path,' ')
+        } else {throw "injected $Phase"}
+    }
+    function New-RetirementLab($Name) {
+        $base=Join-Path $lab $Name
+        foreach($d in 'hot','warm','tools'){[void][IO.Directory]::CreateDirectory((Join-Path $base $d))}
+        $e=@{Id='pair';Backend='llama';Type='model';Aliases=@();Policy=@{Mode='adaptive';Tiers=@(1,2)};
+            Files=@('pair-00001-of-00002.gguf','pair-00002-of-00002.gguf');JournalRoot="$base\tools"}
+        foreach($d in 'hot','warm'){
+            foreach($f in $e.Files){[IO.File]::WriteAllText("$base\$d\$f",'xyz')}
+        }
+        $e.Manifest=New-LaisAdoptionManifest $e "$base\warm" 6>$null
+        Write-LaisResidence $e "$base\hot"
+        return @{Entry=$e;Hot="$base\hot";Warm="$base\warm";Root="$base\tools"}
+    }
+    try {
+        Write-Host '  K2/01 Split-GGUF pair-00001/00002-of-00002.gguf (main, je 3 B), blockierte Belegloeschung und Replay.'
+        $f=New-RetirementLab 'hold'
+        $fault=@{Phase='commit';Mode='hold'}
+        try {Assert-LaisRejected {Invoke-LaisBundleReclaim $f.Entry $f.Hot $f.Warm 1 $false 6>$null}}
+        finally {if ($fault.Handle){$fault.Handle.Dispose()}}
+        $jp=Get-LaisTxnPath $f.Entry $f.Hot
+        if (!$fault.Handle -or [IO.File]::Exists($jp) -or ![IO.File]::Exists($fault.Path)){throw 'Belegfehler nicht erreicht.'}
+        $proof=Read-LaisIntentText $fault.Path
+        Invoke-LaisBundleTransfer $f.Entry $f.Warm $f.Hot 2 1 $cfg 0 $false 6>$null
+        $rp=Get-LaisResidencePath $f.Entry $f.Hot
+        $receipt=Read-LaisSmallMetadata $rp
+        [IO.File]::WriteAllBytes($jp,$fault.Saved)
+        Assert-LaisRejected {Invoke-LaisBundleReclaim $f.Entry $f.Hot $f.Warm 1 $true 6>$null}
+        if ((Read-LaisIntentText $fault.Path) -cne $proof -or (Read-LaisSmallMetadata $rp) -cne $receipt -or
+            ![IO.File]::Exists($jp)){throw 'Replay hat Belege geaendert.'}
+        foreach($name in $f.Entry.Files){
+            foreach($p in $f.Hot,$f.Warm){if ([IO.File]::ReadAllText((Join-Path $p $name)) -cne 'xyz'){throw 'Replay hat Daten geaendert.'}}
+        }
+
+        Write-Host '  K2/02 Gleiches Testbundle, erwartete Abbrueche bei Reservierung, Teil-Reclaim und Abschluss.'
+        foreach($phase in 'reserved','quarantined','reclaimed','residence-removed','stage-removed','before-retire','retired','journal-removed','retirement-removed','proof-removed'){
+            $f=New-RetirementLab $phase
+            $fault=@{Phase=$phase}
+            $jp=Get-LaisTxnPath $f.Entry $f.Hot
+            Assert-LaisRejected {Invoke-LaisBundleReclaim $f.Entry $f.Hot $f.Warm 1 $false 6>$null}
+            if (!$fault.Fired){throw "Fehlende Unterbrechung $phase"}
+            if ($phase -eq 'reserved'){
+                if ([IO.File]::Exists($jp) -or @(Get-ChildItem -LiteralPath $f.Root -Force).Count){throw 'Reservierung geblieben.'}
+                Invoke-LaisBundleReclaim $f.Entry $f.Hot $f.Warm 1 $false 6>$null
+            } elseif ($phase -in 'journal-removed','retirement-removed','proof-removed'){
+                if ([IO.File]::Exists($jp)){throw 'Journal nach Abschluss verblieben.'}
+                Assert-LaisRejected {Invoke-LaisBundleReclaim $f.Entry $f.Hot $f.Warm 1 $true 6>$null}
+            } else {
+                if (![IO.File]::Exists($jp)){throw "Pending fehlt $phase"}
+                Assert-LaisRejected {Invoke-LaisBundleTransfer $f.Entry $f.Warm $f.Hot 2 1 $cfg 0 $false 6>$null}
+                if ($phase -eq 'retired'){
+                    $lock=[IO.File]::OpenRead($jp)
+                    try {Assert-LaisRejected {Invoke-LaisBundleReclaim $f.Entry $f.Hot $f.Warm 1 $true 6>$null}}
+                    finally {$lock.Dispose()}
+                    $one=Join-Path $f.Hot $f.Entry.Files[0]
+                    [IO.File]::WriteAllText($one,'xyz')
+                    Assert-LaisRejected {Invoke-LaisBundleReclaim $f.Entry $f.Hot $f.Warm 1 $true 6>$null}
+                    if ([IO.File]::ReadAllText($one) -cne 'xyz'){throw 'Bereinigung entfernte neue Kopie.'}
+                    [IO.File]::Delete($one)
+                }
+                Invoke-LaisBundleReclaim $f.Entry $f.Hot $f.Warm 1 $true 6>$null
+            }
+            if ([IO.File]::Exists($jp) -or [IO.File]::Exists((Get-LaisResidencePath $f.Entry $f.Hot))){throw "Abschluss fehlt $phase"}
+            foreach($name in $f.Entry.Files){
+                if ([IO.File]::Exists((Join-Path $f.Hot $name)) -or [IO.File]::ReadAllText((Join-Path $f.Warm $name)) -cne 'xyz'){throw "Reclaim $phase"}
+            }
+        }
+
+        Write-Host '  K2/03 Zwei lokale Testordner, clip.bin (asset, 3 B), sechs erwartete Belegkonflikte vor und nach Sidecar.'
+        $e=@{Id='tiny';Backend='whisper';Type='asset';Files=@('clip.bin');JournalRoot=$lab}
+        $src=Join-Path $lab 'source'
+        [void][IO.Directory]::CreateDirectory($src)
+        [IO.File]::WriteAllText("$src\clip.bin",'xyz')
+        $e.Manifest=New-LaisAdoptionManifest $e $src 6>$null
+        foreach($phase in 'journal','staged','published','sidecar-staged','sidecar-published','commit'){
+            $target=Join-Path $lab ('copy-'+$phase)
+            [void][IO.Directory]::CreateDirectory($target)
+            $fault=@{Phase=$phase;Mode='drift'}
+            Assert-LaisRejected {Invoke-LaisBundleTransfer $e $src $target 2 3 $cfg 0 $false 6>$null}
+            $side="$target\clip.bin.sha256"
+            $part=@(Get-ChildItem -LiteralPath $target -Recurse -Force -Filter 'clip.bin.sha256.part')
+            if (!$fault.Fired -or [IO.File]::Exists($side) -ne ($phase -in 'sidecar-published','commit') -or
+                [bool]$part.Count -ne ($phase -eq 'sidecar-staged') -or
+                [IO.File]::Exists("$target\clip.bin") -ne ($phase -notin 'journal','staged')){throw "Publikation trotz Drift $phase"}
+            Assert-LaisRejected {Invoke-LaisBundleTransfer $e $src $target 2 3 $cfg 0 $true 6>$null}
+            [IO.File]::WriteAllBytes($fault.Path,$fault.Saved)
+            Invoke-LaisBundleTransfer $e $src $target 2 3 $cfg 0 $true 6>$null
+            Assert-LaisSidecar $target $e.Manifest[0]
+            if ([IO.File]::ReadAllText("$target\clip.bin") -cne 'xyz' -or [IO.File]::Exists($fault.Path)){throw 'Sidecar-Recovery.'}
+        }
+
+        Write-Host '  K2/04 Abschluss-Recovery ohne erneute Kopie oder Aenderung von Residenz, Katalog und Epoche.'
+        $f=New-RetirementLab 'closing'
+        $fault=@{Phase='retired'}
+        Assert-LaisRejected {Invoke-LaisBundleTransfer $f.Entry $f.Warm $f.Hot 2 1 $cfg 0 $false 6>$null}
+        $rp=Get-LaisResidencePath $f.Entry $f.Hot
+        $receipt=Read-LaisSmallMetadata $rp
+        Invoke-LaisBundleTransfer $f.Entry $f.Warm $f.Hot 2 1 $cfg 0 $true 6>$null
+        if (!$fault.Fired -or (Read-LaisSmallMetadata $rp) -cne $receipt){throw 'Erneuerte Residenz bei Bereinigung.'}
+        $cat=New-LaisCatalog
+        Add-LaisCatalogModel $cat @{Id='tiny';Backend='whisper';Type='asset';Aliases=@();Files=@('clip.bin')}
+        Save-LaisCatalog $cat $f.Root
+        [void][IO.Directory]::CreateDirectory((Join-Path $f.Root 'models'))
+        $fault=@{Phase='retired'}
+        $cmd=@('model','rename','tiny','small','--apply')
+        Assert-LaisRejected {Invoke-LaisModelCommand (Read-LaisOptions $cmd) $f.Root 6>$null}
+        if (!$fault.Fired){throw 'Katalogabschluss nicht erreicht.'}
+        Assert-LaisRejected {Load-LaisCatalog $f.Root}
+        $snapshot=Get-LaisFileSha256 (Get-LaisCatalogPath $f.Root) 6>$null
+        $epoch=Get-LaisEpoch $f.Root 'small'
+        Invoke-LaisModelCommand (Read-LaisOptions ($cmd+'--recover')) $f.Root 6>$null
+        if (!(Load-LaisCatalog $f.Root).Models.small -or (Get-LaisEpoch $f.Root 'small') -cne $epoch -or
+            (Get-LaisFileSha256 (Get-LaisCatalogPath $f.Root) 6>$null) -cne $snapshot){throw 'Katalog-Recovery.'}
+        Write-Host 'OK. K2/01 bis K2/04.'
+    } finally {if ([IO.Directory]::Exists($lab)){[IO.Directory]::Delete($lab,$true)}}
+}
+
+function Test-LaisCrushAndHelp {
+    $lab=Join-Path ([IO.Path]::GetTempPath()) ('lais-k2-'+[guid]::NewGuid().ToString('N'))
+    $tools=Join-Path $lab 'tools'
+    $reference=Join-Path $lab 'reference'
+    $control=@{Owned=$false;Calls=0;Limit=65536}
+    function Get-LaisListeners {}
+    function Get-LaisLatestSession {return @{metadata=@{model=@{context=65536}};startup=@{memory=@{n_ctx=$control.Limit}}}}
+    function Test-LaisSessionOwner {return $control.Owned}
+    function Get-LaisMemorySnapshot {}
+    function Confirm-Lais {$true}
+    function Assert-LaisApi {}
+    function Assert-LaisLoopback {}
+    function Read-Host {return ''}
+    function Get-LaisAgentPreflight {return @{Manifest=@{skills=@()};Paths=@{crush="$tools\crush.exe";gcc="$tools\gcc.exe"}}}
+    function Invoke-LaisSelectedAgent {$control.Calls++;$script:AgentExit=0}
+    function Get-LaisToolOutput {return @{Exit=0;Lines=@('test 1.0.0')}}
+    function Invoke-LaisC89Check($Compiler,$Folder,$LogDir,$Phase) {
+        return @{fresh=$true;source_sha256=(Get-LaisFileSha256 "$Folder\range.c");compile_exit=0;test_exit=1;reproduced=$true;passed=$false}
+    }
+    try {
+        Write-Host '  K2/05 Crush: alte und neue Dateien, echte Init-, Agent- und Coding-Pfade. Simulierte Programme und API.'
+        foreach($p in $tools,$reference){[void][IO.Directory]::CreateDirectory($p)}
+        foreach($file in 'crush.exe','gcc.exe'){[IO.File]::WriteAllText((Join-Path $tools $file),'fake')}
+        $fixture=[ordered]@{}
+        foreach($name in 'AGENTS.md','range.c','check.c'){
+            [IO.File]::WriteAllText((Join-Path $reference $name),'test{}')
+            $fixture[$name]=Get-LaisFileSha256 (Join-Path $reference $name) 6>$null
+        }
+        function Get-LaisProbeBaseline {return $fixture}
+        Write-Host '    Synthetische AGENTS.md, range.c, check.c je 6 B. Keine Loesung, keine TTCS erwartet.'
+        $agent=Read-LaisOptions @('agent','crush','--tools',$tools)
+        $coding=Read-LaisOptions @('bench','coding','--agent','crush','--cache','warm','--tools',$tools)
+        foreach($legacy in $false,$true){
+            $ProjectDir=Join-Path $lab ("trial-"+$legacy)
+            $opt=Read-LaisOptions @('bench','fixtures','--work',$ProjectDir,'--reference',$reference,'--prepare','--apply')
+            Invoke-LaisBenchmark $opt $tools 6>$null
+            $path=Join-Path $ProjectDir 'crushrc'
+            [IO.File]::WriteAllText($path,(Get-LaisCrushConfig 65536 $legacy),$Utf8)
+            foreach($owned in $true,$false){
+                $control.Owned=$owned
+                $control.Calls=0
+                Invoke-LaisProject $agent $tools 3>$null 6>$null
+                if ($control.Calls -ne 1){throw 'Crush-Start fehlt.'}
+            }
+            $control.Calls=0
+            $r=[ordered]@{}
+            Initialize-LaisRun $r
+            Assert-LaisRejected {Invoke-LaisCodingBenchmark $coding $tools $r $lab 3>$null 6>$null}
+            if ($control.Calls -ne 1 -or $r.outcome -ne 'stale_build' -or $r.accepted -or $null -ne $r.ttcs_s){throw "Crush-Coding $legacy / $($control.Calls) / $($r.outcome)"}
+        }
+        $ProjectDir=Join-Path $lab 'small'
+        [void][IO.Directory]::CreateDirectory($ProjectDir)
+        $control.Calls=0
+        Invoke-LaisProject (Read-LaisOptions @('init','crush','--ctx','4096')) $tools 6>$null
+        Invoke-LaisProject $agent $tools 3>$null 6>$null
+        if ($control.Calls -ne 1){throw 'Init/Crush 4096.'}
+        $control.Owned=$true;$control.Limit=4095
+        Assert-LaisRejected {Invoke-LaisProject $agent $tools 3>$null 6>$null}
+        $control.Limit=262144
+        foreach($invalid in '1023','262145','4096.0','+4096','4096x'){
+            $bad=(Get-LaisCrushConfig 4096).Replace('--context-window 4096',('--context-window '+$invalid))
+            [IO.File]::WriteAllText("$ProjectDir\crushrc",$bad,$Utf8)
+            Assert-LaisRejected {Invoke-LaisProject $agent $tools 3>$null 6>$null}
+        }
+        Assert-LaisRejected {Assert-LaisConfiguredWindow $null '4096' 2048}
+        if ($control.Calls -ne 1){throw 'Ungueltige Crush-Konfiguration gestartet.'}
+
+        Write-Host '  K2/06 Synthetische mehrzeilige Hilfe, Optionsgrenzen, Negation, Duplikat und Laengenlimit.'
+        $v=@{Exit=0;Lines=@('version: 12345')}
+        $ram='--cache-ram N MiB (0 = disable)'
+        $prompt='--cache-prompt'
+        foreach($mib in 0,1024){
+            $h=@{Exit=0;Lines=@('--cache-ram N','    MiB (0 = disable)',$prompt,'   enabled for supported models','--other flag','   not supported')}
+            if ((Get-LaisCacheSupport $v $h $mib) -ne '12345'){throw 'Nachbaroption falsch zugeordnet.'}
+            foreach($key in 'ram','prompt'){
+                foreach($negative in 'not supported in this build','ignored','unsupported','not implemented'){
+                    $lines=if ($key -eq 'ram'){@($ram,'    description',('    '+$negative),$prompt)}else{@($ram,$prompt,('    '+$negative),'--next other')}
+                    Assert-LaisRejected {Get-LaisCacheSupport $v @{Exit=0;Lines=$lines} $mib}
+                }
+            }
+            Assert-LaisRejected {Get-LaisCacheSupport $v @{Exit=0;Lines=@($ram,$prompt,'   not','    supported')} $mib}
+            Assert-LaisRejected {Get-LaisCacheSupport $v @{Exit=0;Lines=@($ram,$prompt)+@('   text')*32} $mib}
+            Assert-LaisRejected {Get-LaisCacheSupport $v @{Exit=0;Lines=@($ram,$prompt,$prompt)} $mib}
+        }
+        Write-Host 'OK. K2/05 bis K2/06.'
+    } finally {if ([IO.Directory]::Exists($lab)){[IO.Directory]::Delete($lab,$true)}}
+}
+
+function Test-LaisPendingSources {
+    $lab=Join-Path ([IO.Path]::GetTempPath()) ('lais-k3-'+[guid]::NewGuid().ToString('N'))
+    function Assert-LaisStorageIdle {}
+    function Get-LaisTransferFreeBytes {4GB}
+    function Get-LaisLocalVolumes {$lab}
+    function Get-LaisVolumeIdentity($Path) {$Path}
+    function Invoke-LaisTransferCheckpoint($Phase) {
+        if ($Phase -eq $fault.Phase) {
+            $fault.Proof=$tx.Proof
+            throw "K3 stop $Phase"
+        }
+    }
+    function Assert-PendingCopy {
+        foreach($hash in $true,$false) {
+            $state=Get-LaisBundleState $entry $target $hash
+            if ($state.State -ne 'Pending' -or $state.Files.Count -or $state.Bytes){throw 'Offenes Ziel freigegeben.'}
+            $opt.Plan=!$hash
+            $opt.PolicyTier=[string]$to
+            Assert-LaisRejected {Select-LaisManagedSource $entry $opt $roots}
+            $opt.PolicyTier=''
+            $choice=Select-LaisManagedSource $entry $opt $roots
+            $expected=if($hash){'Verified'}else{'SizeOnly'}
+            if ($choice.Tier -ne $from -or $choice.Verification -ne $expected){throw 'Falsche Ausweichquelle.'}
+        }
+        Assert-LaisRejected {Open-LaisBundle $entry $target $false $to}
+        Assert-LaisRejected {New-LaisAdoptionManifest $entry $target $to}
+    }
+    try {
+        $tools=Join-Path $lab 'tools'
+        $cfg=New-LaisStorageConfig
+        $cfg.WarmMarker='b'*32;$cfg.WarmRelative='warm'
+        $cfg.HotGoalGiB=0;$cfg.HotReserveGiB=0
+        foreach($d in 'tools\models','warm'){[void][IO.Directory]::CreateDirectory((Join-Path $lab $d))}
+        Write-LaisAtomicJson "$tools\storage.json" $cfg
+        [IO.File]::WriteAllText("$lab\warm\.lais-tier2-marker",$cfg.WarmMarker)
+        $roots=Get-LaisStorageRoots $tools $cfg
+        foreach($to in 1,2) {
+            $from=3-$to
+            $source=$roots[$from];$target=$roots[$to]
+            $id="demo$to"
+            $file="$id.gguf"
+            Write-Host "  K3/0$to Tier $from -> $to, lokal simuliert, $file (main, 3 B). Erwartete Abbrueche vor/nach Entwertung."
+            $entry=@{Id=$id;Files=@($file);Backend='llama';Type='model';Aliases=@();JournalRoot=$tools;Policy=@{Mode='adaptive';Tiers=@($to,$from)}}
+            [IO.File]::WriteAllText("$source\$file",'abc')
+            $entry.Manifest=New-LaisAdoptionManifest $entry $source $from 6>$null
+            $opt=@{Mode='dual';Command='start';Model=$id}
+            $journal=Get-LaisTxnPath $entry $target
+            $fault=@{Phase='published'}
+            Assert-LaisRejected {Invoke-LaisBundleTransfer $entry $source $target $from $to $cfg 0 $false 6>$null}
+            if (!$fault.Proof -or ![IO.File]::Exists($journal) -or [IO.File]::ReadAllText("$target\$file") -cne 'abc'){throw 'Unterbrechung fehlt.'}
+            Assert-PendingCopy
+            $active=$fault.Proof.Active
+            [IO.File]::Move($journal,"$lab\lost")
+            Assert-PendingCopy
+            Assert-LaisRejected {Open-LaisBundle $entry $target $false}
+            $opt.Plan=$false
+            [IO.File]::WriteAllText("$source\$file",'xyz')
+            Assert-LaisRejected {Select-LaisManagedSource $entry $opt $roots}
+            [IO.File]::WriteAllText("$source\$file",'abc')
+            [IO.File]::Move($active,"$lab\original")
+            [IO.File]::WriteAllText($active,'{}')
+            Assert-PendingCopy
+            [IO.File]::Move("$lab\lost",$journal)
+            [IO.File]::Delete($active)
+            Assert-PendingCopy
+            [IO.File]::Move("$lab\original",$active)
+            $fault=@{Phase='retired'}
+            Assert-LaisRejected {Invoke-LaisBundleTransfer $entry $source $target $from $to $cfg 0 $true 6>$null}
+            if (!$fault.Proof -or ![IO.File]::Exists($fault.Proof.Retired)){throw 'Entwertung fehlt.'}
+            Assert-PendingCopy
+            $fault.Phase=''
+            Invoke-LaisBundleTransfer $entry $source $target $from $to $cfg 0 $true 6>$null
+            $opt.Plan=$false
+            $choice=Select-LaisManagedSource $entry $opt $roots
+            if ($choice.Tier -ne $to -or $choice.Verification -ne 'Verified'){throw 'Ziel nach Abschluss gesperrt.'}
+            $streams=Open-LaisBundle $entry $target $false $to
+            foreach($stream in $streams.Values){$stream.Dispose()}
+        }
+    } finally {if ([IO.Directory]::Exists($lab)){[IO.Directory]::Delete($lab,$true)}}
+    Write-Host 'OK. K3/01 bis K3/02.'
+}
+
+function Test-LaisCacheAliases {
+    Write-Host '  K3/03 Synthetische Optionspaare bei 0 und 1024 MiB, mehrzeilige und widerspruechliche Hilfe.'
+    $version=@{Exit=0;Lines=@('version: 12345')}
+    $ram='-cr, --cache-ram N MiB (0 = disable)'
+    $prompt='-cp, --cache-prompt'
+    foreach($size in 0,1024) {
+        $help=@{Exit=0;Lines=@($ram,$prompt,'  supported','-x, --other','  unsupported')}
+        if ((Get-LaisCacheSupport $version $help $size) -cne '12345'){throw 'Optionspaar abgelehnt.'}
+        foreach($lines in @(
+            @($ram,$prompt,'   not','   supported'),
+            @($ram,'    not available',$prompt),
+            @($ram,$prompt,'--cache-prompt'),
+            @($ram,'-cr, --cache-prompt'),
+            @($ram,'-cp, --cache-prompt --other'),
+            @($ram,'--other, --cache-prompt'),
+            @($ram,'-cp, --cache-prompt ignored'),
+            @('-cr, --cache-ram N MiB (0 = unlimited)',$prompt)
+        )) {Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=$lines} $size}}
+    }
+    Write-Host 'OK. K3/03.'
+}
+
+function Test-LaisCacheConflicts {
+    Write-Host '  K3/04 Synthetische Hilfe: widerspruechliche zweite Deklaration mit negativer Folgezeile.'
+    $version=@{Exit=0;Lines=@('version: 12345')}
+    $flags=@('--cache-ram N MiB (0 = disable)','--cache-prompt')
+    foreach($size in 0,1024) {
+        foreach($key in 'cache-ram','cache-prompt') {
+            foreach($prefix in '--other','-c_p') {
+                $conflict=@("$prefix, --$key",'    not','    supported')
+                foreach($lines in @(($flags+$conflict),($conflict+$flags))) {
+                    Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=$lines} $size}
+                }
+            }
+        }
+    }
+    Write-Host 'OK. K3/04.'
+}
+
+function Test-LaisCacheDeclarations {
+    Write-Host '  K4/01 Synthetische Hilfe: Aliase, Reihenfolge, Einheiten, unbekannte und negative Angaben.'
+    $version=@{Exit=0;Lines=@('version: 2.7.1 (synthetic)')}
+    $ram='--cache-ram N MiB (0 = disable)'
+    $prompt='--cache-prompt'
+    $clean=@($ram,$prompt)
+    foreach($size in 0,1024){
+        $positive=@(" -cp  ,  $prompt",'  enabled for supported models','-z, --other','    not supported',
+            "-x , -cr ,  --cache-ram N",'  max cache size in MiB','  (0 = disable)')
+        if ((Get-LaisCacheSupport $version @{Exit=0;Lines=$positive} $size) -cne '2.7.1'){throw 'Gueltige Cache-Hilfe abgelehnt.'}
+        foreach($key in 'cache-ram','cache-prompt'){
+            foreach($header in "-a , --$key","-x, -a, --$key","--$key=BOOL","--$key [VALUE]","--$key, -a","-x / --$key"){
+                $conflict=@($header,'   not','   supported')
+                foreach($lines in @(($clean+$conflict),($conflict+$clean))){
+                    Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=$lines} $size}
+                }
+            }
+        }
+        foreach($lines in @(
+            @('-r, --other',('-r, '+$ram),$prompt),
+            @($ram,'-p, --cache-prompt','--other, -p'),
+            @($ram,'-p , -p , --cache-prompt'),
+            @($ram,'--cache-prompt=BOOL'),
+            @($ram,$prompt,'    support unknown'),
+            @($ram,'--cache-prompt disabled'),
+            @($ram,'--cache-prompt requires an extra argument'),
+            @('--cache-ram N MiB (0 = disable, 0 = automatic)',$prompt),
+            @('--cache-ram N MiB (meaning unknown)',$prompt),
+            @('--cache-ram N MB (0 = disable)',$prompt),
+            @($ram,('--cache-prompt '+('x'*8192)))
+        )) {Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=$lines} $size}}
+    }
+    Assert-LaisRejected {Get-LaisCacheSupport @{Exit=0;Lines=@('version: 123','version:')} @{Exit=0;Lines=$clean} 0}
+    Write-Host 'OK. K4/01.'
+
+    Write-Host '  K4/02 Start und Doctor: synthetische Versions- und Hilfetexte. Kein Backend, keine Inferenz.'
+    function Assert-LaisCacheSupport($Opt,$Exe){Assert-LaisCacheDiagnostic $Opt $Exe}
+    $lab=Join-Path ([IO.Path]::GetTempPath()) ('lais-k4-'+[guid]::NewGuid().ToString('N'))
+    function Show-LaisStatus {}
+    function Find-LaisServer {Join-Path $lab 'absent.exe'}
+    function Get-LaisToolOutput($Exe,$Arguments){
+        if ($Arguments[0] -ceq '--version'){return @{Exit=0;Lines=@('version: b456')}}
+        if ($Arguments[0] -ceq '--help'){return @{Exit=0;Lines=$fixture}}
+        throw 'Unerwartete Werkzeugabfrage.'
+    }
+    [void][IO.Directory]::CreateDirectory($lab)
+    try {
+        foreach($cmd in 'start','doctor'){
+            foreach($size in 0,1024){
+                $opt=Read-LaisOptions @($cmd,'dual','--cache-ram',"$size")
+                $fixture=$clean
+                Assert-LaisCacheSupport $opt (Find-LaisServer) 6>$null
+                if ($opt.BackendVersion -cne 'b456'){throw 'Positivprobe ohne Versionsbeleg.'}
+                foreach($header in '-cp , --cache-prompt','-x, -cp, --cache-prompt','--cache-prompt=BOOL'){
+                    $fixture=$clean+@($header,'  not supported')
+                    $failure=''
+                    try {
+                        if ($cmd -eq 'doctor'){Invoke-LaisDoctor $opt $lab 6>$null}
+                        else {Invoke-LaisServerCore $opt $lab 6>$null}
+                    } catch {$failure=$_.Exception.Message}
+                    if ($failure -notmatch 'UNKNOWN.*Mehrdeutige' -or $opt.BackendVersion){throw "Cache-Pruefung $cmd $size $header fehlgeschlagen: $failure"}
+                }
+            }
+        }
+    } finally {[IO.Directory]::Delete($lab,$false)}
+    Write-Host 'OK. K4/02.'
+}
+
+function Test-LaisCacheLayout {
+    Write-Host '  K5/01 Synthetische Optionslisten, beide Cache-Flags, 0 und 1024 MiB. Kein Backend.'
+    $version=@{Exit=0;Lines=@('version: 12345')}
+    $ram='--cache-ram N MiB (0 = disable)'
+    $prompt='--cache-prompt'
+    $checked=0
+    foreach($size in 0,1024){
+        foreach($key in '--cache-ram','--cache-prompt'){
+            $other=if ($key -eq '--cache-ram'){$prompt}else{$ram}
+            $detail=if ($key -eq '--cache-ram'){"`n <SIZE>`n maximum cache size in`n MiB (0 = disable,`n -1 = unlimited)"}else{"`n enable the`n prompt cache"}
+            foreach($order in @(@('-a','-xy',$key),@($key,'-xy','-a'),@('-xy',$key,'-a'))){
+                foreach($comma in ',', " `t,  ", ",`n  ", "`n`t, ", " `n ,`n`n "){
+                    $cache=("  "+($order -join $comma)+$detail) -split "`n"
+                    foreach($alias in '-free','-xy'){
+                        $neighbor=(('-h','-?','-q_x',$alias,'--other' -join $comma)+" VALUE`n not supported") -split "`n"
+                        foreach($lines in @(($neighbor+$cache+@($other)),(@($other)+$cache+$neighbor))){
+                            $help=@{Exit=0;Lines=$lines}
+                            $errorText=''
+                            $result=$null
+                            try {$result=Get-LaisCacheSupport $version $help $size}
+                            catch {$errorText=$_.Exception.Message}
+                            $checked++
+                            if ($alias -eq '-free'){
+                                if ($result -cne '12345' -or $errorText){throw "K5 Positivprobe $checked fehlgeschlagen: $errorText"}
+                            } elseif ($result -or $errorText -cne 'Mehrdeutige Cache-Option.'){
+                                throw "K5 Alias-Kollision $checked nicht erkannt: $errorText"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if ($checked -ne 240){throw 'K5 Varianten fehlen.'}
+    Write-Host "OK. K5/01. $checked Varianten, davon 120 erwartete Konflikte."
+
+    Write-Host '  K5/02 Unvollstaendige Listen, fremde Syntax und widerspruechliche Fortsetzungen. Erwartete Ablehnung.'
+    $clean=@($ram,'-xy, --cache-prompt')
+    foreach($extra in @(
+        @('-xy,'),
+        @('--other',' ,',', -xy'),
+        @('-h, /, -xy, --other'),
+        @('--other / -xy'),
+        @('--other FLAG',', -xy'),
+        @('--other, -xy=VALUE'),
+        @('--cache-prompt',', -a','  not','  supported')
+    )) {Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=$clean+$extra} 0}}
+    foreach($lines in @(
+        @($ram,'-cp,','--cache-prompt',',','-xy','  not','  supported'),
+        @($ram,'--cache-prompt,','-xy','  [VALUE]'),
+        @($ram,'-xy,','--cache-prompt',','),
+        @($prompt,'--cache-ram,','-r','N','MiB (0 = disable,','0 = unlimited)'),
+        @($prompt,'-r,','--cache-ram',', -r N MiB')
+    )) {Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=$lines} 1024}}
+    Write-Host 'OK. K5/02.'
+}
+
+function Test-LaisCacheReferences {
+    function Assert-LaisCacheSupport($Opt,$Exe){Assert-LaisCacheDiagnostic $Opt $Exe}
+    Write-Host '  K6/01 Synthetische Argumentfelder, Aliase und Beschreibungen bei 0 und 1024 MiB. Kein Backend.'
+    $cache=@('-cr, --cache-ram N MiB (0 = disable)','-cp, --cache-prompt, -p_x')
+    function Get-LaisToolOutput($Exe,$Arguments){
+        if ($Exe -cne 'mock'){throw 'Unerwartetes Backend.'}
+        if ($Arguments[0] -ceq '--version'){return @{Exit=0;Lines=@('version: b456')}}
+        if ($Arguments[0] -ceq '--help'){return @{Exit=0;Lines=$fixture}}
+        throw 'Unerwartete Werkzeugabfrage.'
+    }
+    $checked=0
+    foreach($size in 0,1024){
+        $opt=Read-LaisOptions @('start','dual','--cache-ram',"$size")
+        foreach($token in 'VALUE','--cache-prompt','--cache-ram','-cp','-cr','-p_x'){
+            foreach($field in "[$token]","[ `t$token ]","[`n  $token`n]","<$token>","[<$token>]","{($token)}"){
+                foreach($description in '  supported',"  not`n  supported"){
+                    $other=("--other "+$field+"`n"+$description) -split "`n"
+                    foreach($fixture in @(($other+$cache),($cache+$other))){
+                        $checked++
+                        $opt.BackendVersion='stale'
+                        $failure=''
+                        try {Assert-LaisCacheSupport $opt 'mock' 6>$null}
+                        catch {$failure=$_.Exception.Message}
+                        if ($token -ceq 'VALUE'){
+                            if ($failure -or $opt.BackendVersion -cne 'b456'){throw "K6 Platzhalter $checked abgelehnt: $failure"}
+                        } elseif ($failure -notmatch 'UNKNOWN.*Mehrdeutige Cache-Option' -or $opt.BackendVersion){
+                            throw "K6 Optionsverweis $checked nicht sicher abgelehnt: $failure"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if ($checked -ne 288){throw 'K6 Varianten fehlen.'}
+    Write-Host "OK. K6/01. $checked Varianten, davon 240 erwartete Ablehnungen."
+
+    Write-Host '  K6/02 Synthetische Verweise in Listen, Folgezeilen und unvollstaendigen Feldern.'
+    $version=@{Exit=0;Lines=@('version: 12345')}
+    foreach($other in @(
+        @('--other [VALUE|--cache-prompt]'),
+        @('--other <VALUE|-p_x>'),
+        @('--other=[-cr]'),
+        @('--other [VALUE]','  see (-cp)'),
+        @('--other [','  --cache-ram',']'),
+        @('--other {','  [-p_x]'),
+        @('--other [--CACHE-PROMPT]'),
+        @('--other [VALUE, -cp]','  ignored')
+    )) {Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=$cache+$other} 0}}
+    Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=@($cache[0],'--other [','  --cache-prompt')} 0}
+    Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=@($cache[1],'--other <','  --cache-ram N MiB')} 1024}
+    foreach($other in '--other [VALUE]','--other <PATH>','--other [-cp-extra]','--other [--cache-prompt-extra]'){
+        if ((Get-LaisCacheSupport $version @{Exit=0;Lines=$cache+@($other,'  unsupported')} 0) -cne '12345'){
+            throw "K6 Fremdfeld abgelehnt: $other"
+        }
+    }
+    Write-Host 'OK. K6/02.'
+}
+
+function Test-LaisCacheColumns {
+    Write-Host '  K7/01 Synthetische Optionsspalten, Verweise und Vergleiche. Kein Backend.'
+    $version=@{Exit=0;Lines=@('version: 12345')}
+    $ram='--cache-ram N MiB (0 = disable)'
+    $prompt='--cache-prompt'
+    $checked=0
+    foreach($size in 0,1024){
+        foreach($pad in '','   ',[string][char]9){
+            foreach($comparison in 'N < 10','10 > N'){
+                $lines=@("$pad--other N  valid if $comparison","$pad$ram","$pad$prompt")
+                if ((Get-LaisCacheSupport $version @{Exit=0;Lines=$lines} $size) -cne '12345'){throw 'Ausgerichtete Optionen abgelehnt.'}
+                $checked++
+            }
+            foreach($target in $ram,$prompt){
+                $other=if ($target -ceq $ram){$prompt}else{$ram}
+                foreach($intro in 'No support here for','See also','This build does not support'){
+                    foreach($offset in '  ',[string][char]9,(' '*40)){
+                        $lines=@("$pad$other","$pad--other VALUE  $intro","$pad$offset$target")
+                        Assert-LaisRejected {Get-LaisCacheSupport $version @{Exit=0;Lines=$lines} $size}
+                        $checked++
+                    }
+                }
+            }
+        }
+    }
+    if ($checked -ne 120){throw 'K7 Spaltenvarianten fehlen.'}
+    Write-Host "OK. K7/01. $checked Varianten, davon 108 erwartete Ablehnungen."
+
+    $fixtures=Join-Path $SelfFolder 'fixtures'
+    if (!(Get-LaisPlainItem $fixtures)){
+        Write-Host '  K7/02 Ohne Fixture-Verzeichnis im Einzelstarter nicht ausgefuehrt.'
+        return
+    }
+    Write-Host '  K7/02 Aufgezeichnete Hilfe (823 Zeilen), Start und Doctor simuliert. Kein Serverstart.'
+    $dir=Join-Path $fixtures 'cache-help'
+    $index=Join-Path $dir 'capture.csv'
+    if (!(Get-LaisPlainItem $index) -or (Get-LaisFileSha256 $index 6>$null) -ne '6DE370E451958FF5B281DF75335F8BA319BF841D8CA29C6AFE867DE171B37C0D'){
+        throw 'C2-Protokoll fehlt oder geaendert.'
+    }
+    $probes=@{}
+    foreach($row in (Import-Csv -LiteralPath $index -Encoding UTF8)){
+        $lines=@()
+        foreach($stream in 'stdout','stderr'){
+            $path=Join-Path $dir ($row.Argument.Substring(2)+'.'+$stream)
+            if (!(Get-LaisPlainItem $path) -or (Get-LaisFileSha256 $path 6>$null) -ne $row.$stream){throw "C2-Fixture $path"}
+            $lines+=[IO.File]::ReadAllLines($path)
+        }
+        $probes[$row.Argument]=@{Exit=[int]$row.Exit;Lines=$lines}
+    }
+    $real=$probes['--help'].Lines
+    if ($real.Count -ne 823){throw 'C2-Zeilenzahl.'}
+    $guard=(Get-Command Assert-LaisCacheDiagnostic -CommandType Function).ScriptBlock
+    function Find-LaisServer {Join-Path $dir 'absent.exe'}
+    function Show-LaisStatus {}
+    function Get-LaisToolOutput($Exe,$Arguments){
+        if ($Exe -cne (Join-Path $dir 'absent.exe') -or $Arguments.Count -ne 1){throw 'Unerwartete C2-Abfrage.'}
+        $calls.Add($Arguments[0])
+        return $probes[$Arguments[0]]
+    }
+    function Assert-LaisCacheSupport($Opt,$Exe){
+        & $guard $Opt $Exe
+        throw 'K7_STOP_AFTER_APPROVAL'
+    }
+    $checked=0
+    foreach($kind in 'original','reference','opposite','unit','zero','negative'){
+        $copy=[string[]]$real.Clone()
+        switch($kind){
+            'reference' {$copy[668]='--other VALUE                           See also';$copy[669]=(' '*40)+$prompt}
+            'opposite' {$copy[668]=$copy[668].Replace('--no-cache-prompt','--other')}
+            'unit' {$copy[465]=$copy[465].Replace('MiB','MB')}
+            'zero' {$copy[466]=$copy[466].Replace('0 - disable','0 - unlimited')}
+            'negative' {$copy[669]=(' '*40)+'not supported'}
+        }
+        $probes['--help'].Lines=$copy
+        foreach($cmd in 'start','doctor'){
+            foreach($size in 0,1024){
+                $calls=[Collections.Generic.List[string]]::new()
+                $opt=Read-LaisOptions @($cmd,'dual','--cache-ram',"$size")
+                $opt.BackendVersion='stale'
+                $failure=''
+                try {
+                    if ($cmd -eq 'start'){Invoke-LaisServerCore $opt $dir 6>$null}
+                    else {Invoke-LaisDoctor $opt $dir 6>$null}
+                } catch {$failure=$_.Exception.Message}
+                $ok=if ($kind -eq 'original'){$failure -ceq 'K7_STOP_AFTER_APPROVAL' -and $opt.BackendVersion -ceq '1.2.0-dev'}
+                    else {$failure -match 'UNKNOWN.*--version.*--help' -and !$opt.BackendVersion}
+                if (!$ok -or ($calls -join ',') -cne '--version,--help'){throw "K7 $cmd $size $kind fehlgeschlagen: $failure"}
+                $checked++
+            }
+        }
+    }
+    if ($checked -ne 24){throw 'K7 Aufrufe fehlen.'}
+    Write-Host "OK. K7/02. $checked Aufrufe, davon 20 erwartete Ablehnungen."
+}
+
+function Test-LaisBackendContract {
+    Write-Host '  C2/01 Diagnose: getrennte Standardwerte, explizite Null und offene Verweise. Kein Backend.'
+    $v=@{Exit=0;Lines=@('version: 12345')}
+    $ram='--cache-ram N MiB'
+    $prompt='--cache-prompt'
+    foreach($line in @(
+        "$ram (default: 0, 0 - disable)",
+        "$ram (default: 0, 0 for decision models, -1 - no limit, 0 - disable)",
+        ("$ram (0 - disable)"+[char]10+'    (default: 0)')
+    )){
+        $h=@{Exit=0;Lines=@($line -split '\n')+@($prompt)}
+        if ((Get-LaisCacheSupport $v $h 0) -cne '12345'){throw 'Standardwert verdeckt explizite Null.'}
+    }
+    foreach($clause in 'default: 0','default: 0, 0 for decision models','0 - disable, 0 - disable','default: 0, default: 0, 0 - disable','0 - disable, 0 - unlimited'){
+        Assert-LaisRejected {Get-LaisCacheSupport $v @{Exit=0;Lines=@("$ram ($clause)",$prompt)} 0}
+    }
+    $ram+=' (0 - disable)'
+    $intro='--other VALUE    No support here for'
+    foreach($mib in 0,1024){
+        foreach($lines in @(@($ram,$intro,$prompt),@($prompt,$intro,$ram),@($ram,$intro,"                 -cp, $prompt",'    enable the prompt cache'))){
+            Assert-LaisRejected {Get-LaisCacheSupport $v @{Exit=0;Lines=$lines} $mib}
+        }
+    }
+    Write-Host 'OK. C2/01. 14 Diagnosen.'
+    Write-Host '  C2/02 Katalog, Typen und Paketfreigabe. Erwartete Ablehnungen ohne Download.'
+    $real=Get-LaisBackendCatalog
+    $first=$real.profiles[0]
+    if ($first.tag -cne 'b13642' -or $first.ram.defaultMiB -ne 8192 -or $first.ram.decisionModelDefaultMiB -ne 0 -or
+        $first.components.Count -ne 52 -or !$first.archive){throw 'Referenzprofil.'}
+    # K8 control: an inventory without a qualified archive must still be refused.
+    & {
+        $legacy=ConvertFrom-LaisBackendCatalog (ConvertTo-Json $real -Depth 10 -Compress)
+        $legacy.profiles[0].archive=$null
+        function Get-LaisBackendCatalog {return $legacy}
+        Assert-LaisRejected {Assert-LaisBackendAsset (Get-LaisPin @{Kind='server';Tag='b13642'})}
+    }
+    Assert-LaisRejected {Assert-LaisBackendAsset @{Tag='b13642'}}
+    Assert-LaisRejected {Assert-LaisBackendAsset @{Tag='b13375'}}
+    $root=Join-Path ([IO.Path]::GetTempPath()) ('lais-c2-'+[guid]::NewGuid().ToString('N'))
+    $dir=Join-Path $root 'llama-vulkan'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $opt=$null
+    try {
+        $exe=Join-Path $dir 'llama-server.exe'
+        $dll=Join-Path $dir 'llama-server-impl.dll'
+        $vk=Join-Path $dir 'ggml-vulkan.dll'
+        $first.components=@(foreach($name in 'llama-server.exe','llama-server-impl.dll','ggml-vulkan.dll'){
+            [IO.File]::WriteAllText((Join-Path $dir $name),'abc',$Utf8)
+            [pscustomobject]@{file=$name;bytes=3;sha256='BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD'}
+        })
+        $first.archive=@{name='llama-b13642-bin-win-vulkan-x64.zip';bytes=123;sha256=('A'*64)}
+        $json=ConvertTo-Json -InputObject $real -Depth 10 -Compress
+        foreach($pair in @(
+            @('"schemaVersion":1','"schemaVersion":2'),@('"catalogRevision":2','"catalogRevision":"2"'),
+            @('"defaultMiB":8192','"defaultMiB":false'),@('"defaultMiB":8192','"defaultMiB":"0"'),
+            @('"defaultMiB":8192','"defaultMiB":0,"defaultMiB":0'),@('"decisionModelDefaultMiB":0','"decisionModelDefaultMiB":[]'),
+            @('"explicitZero":"DISABLE_RAM_PROMPT_CACHE"','"explicitZero":0'),@('"MiB"','"MB"'),
+            @('"bytes":3','"bytes":3.0'),@('"llama-server.exe"','"../llama-server.exe"'),
+            @('"ggml-vulkan.dll"','"llama-server-impl.dll"'),@('"ggml-vulkan.dll"','"missing.dll"')
+        )){
+            $bad=$json.Replace($pair[0],$pair[1])
+            if ($bad -ceq $json){throw 'Unveraenderte Negativkontrolle.'}
+            Assert-LaisRejected {ConvertFrom-LaisBackendCatalog $bad}
+        }
+        $testCatalog=ConvertFrom-LaisBackendCatalog $json
+        $spec=$testCatalog.profiles[0]
+        $spec.ram.defaultMiB=0
+        if ((Get-LaisCacheDecision $spec 0).MiB -ne 0){throw 'Explizite Null.'}
+        $spec.ram.explicitZero='UNKNOWN'
+        Assert-LaisRejected {Get-LaisCacheDecision $spec 0}
+        if ((Get-LaisCacheDecision $spec 1).MiB -ne 1){throw 'Positiver Wert.'}
+        $spec.ram.explicitZero='DISABLE_RAM_PROMPT_CACHE'
+        foreach($n in -1,16385,'0',$false,$null){Assert-LaisRejected {Get-LaisCacheDecision $spec $n}}
+        # Inject data only inside this selftest. All production file and decision checks remain in use.
+        & {
+            function Get-LaisBackendCatalog {return $testCatalog}
+            $asset=@{Tag='b13642';Name=$first.archive.name;Sha=('a'*64);Bytes=123;Url='https://github.com/ggml-org/llama.cpp/releases/download/b13642/'+$first.archive.name}
+            Assert-LaisBackendAsset $asset
+            foreach($key in 'Sha','Name','Tag','Bytes'){
+                $badAsset=$asset.Clone()
+                $badAsset[$key]=if($key -eq 'Bytes'){124}else{'other'}
+                Assert-LaisRejected {Assert-LaisBackendAsset $badAsset}
+            }
+            Write-Host 'OK. C2/02. 12 Katalogmutationen, Wertgrenzen, Paketidentitaet.'
+            Write-Host '  C2/03 Start/Doctor: EXE, Impl-DLL und Vulkan-DLL je 3 B Text. Stopp vor jeder Ausfuehrung.'
+            $guard=(Get-Command Assert-LaisCacheSupport -CommandType Function).ScriptBlock
+            $calls=@{probe=0;server=0}
+            function Show-LaisStatus {}
+            function Get-LaisToolOutput {$calls.probe++;throw 'Unerwartete Abfrage.'}
+            function Invoke-LaisLoggedServer {$calls.server++;throw 'Unerwarteter Start.'}
+            function Assert-LaisCacheSupport($Opt,$Exe) {
+                & $guard $Opt $Exe
+                throw 'C2_STOP_VERIFIED'
+            }
+            $count=0
+            foreach($state in 'valid','changed-impl','changed-exe','changed-vulkan','extra','missing-dll','missing-exe'){
+                $target=switch($state){'changed-impl'{$dll} 'changed-exe'{$exe} 'changed-vulkan'{$vk} 'extra'{Join-Path $dir 'other.dll'} 'missing-dll'{$dll} 'missing-exe'{$exe}}
+                if ($state -like 'missing-*'){[IO.File]::Delete($target)}
+                elseif ($target){[IO.File]::WriteAllText($target,'abd',$Utf8)}
+                foreach($cmd in 'start','doctor'){
+                    foreach($mib in 0,1024,16384){
+                        $opt=Read-LaisOptions @($cmd,'dual','--cache-ram',"$mib")
+                        $opt.BackendVersion='stale'
+                        $failure=''
+                        try {
+                            if ($cmd -eq 'start'){Invoke-LaisServerCore $opt $root 6>$null}
+                            else {Invoke-LaisDoctor $opt $root 6>$null}
+                        } catch {$failure=$_.Exception.Message}
+                        finally { Close-LaisBackend $opt.BackendBinding }
+                        if ($state -eq 'valid'){
+                            if ($failure -cne 'C2_STOP_VERIFIED' -or $opt.BackendVersion -cne $first.version -or $opt.CacheDecision.MiB -ne $mib){throw "C2 $cmd $mib $state $failure"}
+                        } elseif ($failure -notmatch 'UNKNOWN' -or $opt.BackendVersion -or $opt.CacheDecision){throw "C2 $cmd $mib $state $failure"}
+                        $count++
+                    }
+                }
+                if ($state -eq 'extra'){[IO.File]::Delete($target)}
+                elseif ($target){[IO.File]::WriteAllText($target,'abc',$Utf8)}
+            }
+            if ($count -ne 42 -or $calls.probe -or $calls.server){throw 'C2-Aufrufe.'}
+            Write-Host 'OK. C2/03. 42 Entscheidungen, kein Prozess.'
+            Write-Host '  C2/04 Bindung bis zum Start. Schreibsperre, zusaetzliche DLL, veraenderte Argumente.'
+            $opt=Read-LaisOptions @('start')
+            try {
+                & $guard $opt $exe 6>$null
+                $argv=@('--parallel','1')+@(Get-LaisCacheArguments 1024)
+                Assert-LaisCacheLaunch $opt $exe $argv
+                Assert-LaisRejected {[IO.File]::WriteAllText($dll,'abd',$Utf8)}
+                Assert-LaisRejected {Assert-LaisCacheLaunch $opt $exe ($argv+@('--no-cache-prompt'))}
+                Assert-LaisRejected {Assert-LaisCacheLaunch $opt $exe ($argv+@('--cache-prompt'))}
+                $opt.CacheRam=0
+                Assert-LaisRejected {Assert-LaisCacheLaunch $opt $exe $argv}
+                $opt.CacheRam=1024
+                [IO.File]::WriteAllText((Join-Path $dir 'other.dll'),'abc',$Utf8)
+                Assert-LaisRejected {Assert-LaisCacheLaunch $opt $exe $argv}
+            } finally {Close-LaisBackend $opt.BackendBinding}
+            Assert-LaisRejected {Assert-LaisCacheLaunch $opt $exe $argv}
+            Write-Host 'OK. C2/04.'
+            Write-Host '  C2/05 Update: zwei synthetische Verzeichnisse, 3 x 3 B. DLL-Drift bei Abschluss, Rollback erwartet.'
+            [IO.File]::Delete((Join-Path $dir 'other.dll'))
+            $candidate=Join-Path $root 'stage'
+            $backup=Join-Path $root 'backup'
+            [void][IO.Directory]::CreateDirectory($candidate)
+            foreach($f in $spec.components){
+                [IO.File]::Copy((Join-Path $dir $f.file),(Join-Path $candidate $f.file))
+            }
+            $staged=Open-LaisBackend (Join-Path $candidate 'llama-server.exe')
+            Close-LaisBackend $staged
+            Assert-LaisRejected {
+                Switch-LaisUpdateTarget $dir $candidate $backup $true {
+                    [IO.File]::WriteAllText($dll,'abd',$Utf8)
+                    $changed=Open-LaisBackend $exe
+                    Close-LaisBackend $changed
+                } 3>$null
+            }
+            $restored=Open-LaisBackend $exe
+            try {
+                if ($restored.Spec.id -cne $spec.id -or [IO.File]::ReadAllText("$backup.failed-new\llama-server-impl.dll") -cne 'abd'){
+                    throw 'Rollback des Backend-Profils.'
+                }
+            } finally {Close-LaisBackend $restored}
+            Write-Host 'OK. C2/05.'
+        }
+    } finally {
+        if ([IO.Directory]::Exists($root)){[IO.Directory]::Delete($root,$true)}
+    }
+}
+function Test-LaisPackageQualification {
+    Write-Host '  K9/01 Setup-Pin, Katalog und Release-Metadaten. Keine Netzabfrage.'
+    $pkg=@(Get-LaisPackages)[0]
+    $pin=Get-LaisPin $pkg
+    $catalog=Get-LaisBackendCatalog
+    $name='llama-b13642-bin-win-vulkan-x64.zip'
+    $url='https://github.com/ggml-org/llama.cpp/releases/download/b13642/'+$name
+    $sha='bc28e0f0d391e16449a807cea6ff3ab49b036aaab85c621f5e629d81a30db3b8'
+    if ($catalog.catalogRevision -ne 2 -or $catalog.profiles[0].revision -ne 2 -or
+        $pkg.Tag -cne 'b13642' -or $pin.Tag -cne $pkg.Tag -or $pin.Url -cne $url -or
+        $pin.Bytes -ne 31158122 -or $pin.Name -cne $name -or $pin.Sha -cne $sha){throw 'Setup-Pin b13642.'}
+    Assert-LaisBackendAsset $pin
+    $metadata=@{name=$name;state='uploaded';size=31158122;digest='sha256:'+$sha;browser_download_url=$url}
+    $release=@{tag_name='b13642';draft=$false;prerelease=$true;assets=@($metadata)}
+    Assert-LaisBackendAsset (Select-LaisAsset $pkg @($release))
+    $bad=@(
+        @{Tag='b13375'},@{Tag='b13643'},@{Tag=@('b13642')},@{Name=$name.ToUpperInvariant()},
+        @{Name=@($name)},@{Bytes=31158121},@{Bytes='31158122'},@{Bytes=[double]31158122},
+        @{Sha=('0'*64)},@{Sha=@($sha)},@{Url=$null},@{Url=$url+'?source=other'},
+        @{Url=$url.Replace('https:','http:')},@{Url=$url.Replace('ggml-org','other')}
+    )
+    foreach($change in $bad){
+        $asset=$pin.Clone()
+        foreach($key in $change.Keys){$asset[$key]=$change[$key]}
+        Assert-LaisRejected {Assert-LaisBackendAsset $asset}
+    }
+    $release.assets=@($metadata,$metadata)
+    Assert-LaisRejected {Select-LaisAsset $pkg @($release)}
+    $release.assets=@($metadata)
+    $metadata.browser_download_url=$url+'?other'
+    Assert-LaisRejected {Select-LaisAsset $pkg @($release)}
+    Write-Host 'OK. K9/01. 2 Positivkontrollen, 16 erwartete Ablehnungen.'
+}
+
 function Test-LaisStarter {
     Write-Host "LAIS $LaisVersion / Offline-Selftest: synthetische Testdaten, keine produktiven Modelle oder NAS-Transfers."
     Write-Host 'Startparameter, GPU-Auswahl und Release-Metadaten ...'
@@ -4036,6 +7351,27 @@ function Test-LaisStarter {
     Test-LaisPhaseC
     Write-Host 'CLI: Listenargumente, Doppelpunkt-/Kommasyntax und Negativfaelle ...'
     Test-LaisListSyntax
+    Test-LaisLifecycle
+    Test-LaisProbeEnrollment
+    Test-LaisCapabilities
+    Test-LaisOpenCodeVersions
+    Test-LaisCacheProfiles
+    Test-LaisStrictManifest
+    Test-LaisJournalIntegrity
+    Test-LaisResultIntegrity
+    Test-LaisObservationConflicts
+    Test-LaisReviewCases
+    Test-LaisRetirement
+    Test-LaisCrushAndHelp
+    Test-LaisPendingSources
+    Test-LaisCacheAliases
+    Test-LaisCacheConflicts
+    Test-LaisCacheDeclarations
+    Test-LaisCacheLayout
+    Test-LaisCacheReferences
+    Test-LaisCacheColumns
+    Test-LaisBackendContract
+    Test-LaisPackageQualification
     Write-Host 'OK. Alle LAIS-Regressionstests bestanden (Agentenregister, Startparameter, Konfiguration, Release-Fixtures, Versionspruefung, Update-Fehlerisolation, Modellkatalog und Storage).'
 }
 
@@ -5246,6 +8582,10 @@ try {
     }
     switch ($opt.Command) {
         'help'     { Show-LaisHelp }
+        'capabilities' {
+            $cap=Get-LaisCapabilities $opt (Get-LaisCapabilityRoot $opt)
+            Show-LaisCapabilities $cap.Manifest $opt.Json
+        }
         'selftest' { Test-LaisStarter }
         'test'     { Test-LaisApi }
         'status'   { Show-LaisStatus (Get-LaisRoot $opt.Tools) }
@@ -5265,7 +8605,9 @@ try {
         'sync'     { Invoke-LaisSyncCommand $opt (Get-LaisRoot $opt.Tools) }
     }
 } catch {
-    Write-Host ('LAIS: '+$_.Exception.Message) -ForegroundColor Red
+    if ($words -contains 'capabilities' -and $words -contains '--json') {
+        [Console]::Error.WriteLine('LAIS: Inventar oder Argumente ungueltig.')
+    } else { Write-Host ('LAIS: '+$_.Exception.Message) -ForegroundColor Red }
     $script:ExitCode = 1
 }
 if ($script:InteractiveMenu) { [void](Read-Host 'Enter zum Schliessen') }

@@ -1,12 +1,20 @@
-# LAIS 1.0.1 — Quickstart / Kurzstart
+# LAIS 1.1.0 — Quickstart / Kurzstart
 
 [English](#english) · [Deutsch](#deutsch)
 
 ## English
 
+### 1.1.0 · Limited operational release
+
+Use the qualified llama.cpp b13642 build. Finish pending transfers before upgrading. Recovery after host restart or power loss is unqualified.
+
+For trusted tools use `lais doctor --agent-version` to check the OpenCode 2.x program version. Bun 1.4.4 identifies the runtime. Unclear version evidence blocks launch.
+
+Inspect `lais capabilities --json` and `lais bench fixtures`. Use `lais model rename ID NEWID --plan`, `lais model unregister ID --plan` or `lais sync --demote ID --plan` before any change. Demote keeps Hot. Rename and unregister reset usage and residence. Confirmed changes can require Cold metadata access. Recover with the same --apply command plus --recover. Never delete journals. An active ticket blocks the target even if the journal is missing. In that case preserve all records for owner review. Start and doctor accept --cache-ram 0..16384 MiB. Default 1024. UNKNOWN blocks start. Keep the last working pair and request a qualified LAIS catalogue for the exact backend. Help text cannot enable it. K9 pins the reviewed b13642 Windows x64 Vulkan ZIP. Other releases stay blocked until qualified. Setup needs separate authorization. See docs/guides/CANDIDATE.md in the source distribution.
+
 Keep the extracted release package: setup copies only the launcher and
 this quick reference. The full English manual is in
-`docs\guides\LAIS-1.0.1-User-Manual-EN.pdf` and the matching Markdown file.
+`docs\guides\LAIS-1.1.0-User-Manual-EN.pdf` and the matching Markdown file.
 Console messages remain German.
 
 ### Setup (administrator)
@@ -107,9 +115,17 @@ License: ISC; additional tools and models have separate licenses.
 
 ## Deutsch
 
+### 1.1.0 · Begrenzte Betriebsfreigabe
+
+Qualifiziertes llama.cpp b13642 nutzen. Offene Übertragungen vor dem Wechsel abschließen. Recovery nach Hostneustart oder Stromausfall ist unqualifiziert.
+
+Bei vertrauenswürdigen Werkzeugen mit `lais doctor --agent-version` die OpenCode-2.x-Programmversion prüfen. Bun 1.4.4 ist die Laufzeit. Unklare Versionsangaben sperren den Start.
+
+`lais capabilities --json` und `lais bench fixtures` zur Anzeige nutzen. Vor Änderungen `lais model rename ID NEWID --plan`, `lais model unregister ID --plan` oder `lais sync --demote ID --plan` verwenden. Demote erhält Hot. Umbenennen und Austragen setzen Nutzung und Verweildauer zurück. Bestätigte Änderungen können Zugriff auf Cold-Metadaten erfordern. Zur Wiederherstellung denselben --apply-Befehl um --recover ergänzen. Journale niemals löschen. Eine aktive Freigabe sperrt das Ziel auch bei fehlendem Journal. Dann alle Belege zur Eigentümerprüfung erhalten. Start und Doctor akzeptieren --cache-ram 0..16384 MiB. Standard 1024. UNKNOWN sperrt den Start. Das letzte funktionsfähige Paar erhalten und einen qualifizierten LAIS-Katalog für das genaue Backend anfordern. Hilfetext bewirkt keine Freigabe. K9 legt das geprüfte Windows-x64-Vulkan-ZIP b13642 fest. Andere Releases bleiben bis zur Qualifikation gesperrt. Setup gesondert freigeben. Siehe docs/guides/CANDIDATE.de.md im Quellpaket.
+
 
 Für die vollständige Bedienungsanleitung siehe
-`docs\guides\LAIS-1.0.1-Anwenderhandbuch-DE.pdf` bzw. die gleichnamige Markdown-Datei im
+`docs\guides\LAIS-1.1.0-Anwenderhandbuch-DE.pdf` bzw. die gleichnamige Markdown-Datei im
 Release-Paket. Bewahre das entpackte Paket auf: Setup kopiert nur Starter
 und diese Kurzreferenz in den Tools-Ordner.
 

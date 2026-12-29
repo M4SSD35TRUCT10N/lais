@@ -4,7 +4,7 @@
 
 **Do I need programming skills to chat?**
 No. After setup, open LAIS, start a suitable profile, wait and open the
-browser chat from a second LAIS window. The [manual](guides/LAIS-1.0.1-User-Manual-EN.pdf)
+browser chat from a second LAIS window. The [manual](guides/LAIS-1.1.0-User-Manual-EN.pdf)
 explains both windows.
 
 **Why does one window remain open?**

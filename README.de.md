@@ -2,7 +2,9 @@
 
 [English](README.md)
 
-**Windows 11 x64 · Version 1.0.1**
+**Begrenzte Betriebsfreigabe.** Recovery nach realem Hostneustart oder physischem Stromausfall unter Last bleibt ungeprüft (N2). [Freigabeumfang](RELEASENOTES.de.md) · [Betriebsanleitung](docs/guides/CANDIDATE.de.md) · [Teststatus](docs/TESTSTATUS.de.md)
+
+**Windows 11 x64 · Version 1.1.0**
 
 Ein unabhängiges Open-Source-Projekt von Enrico Lefass.
 *Kleine Werkzeuge. Vorhersehbares Verhalten. Lokale Intelligenz.*
@@ -16,8 +18,8 @@ nicht enthalten.
 
 ## Einstieg
 
-Das [Anwenderhandbuch](docs/guides/LAIS-1.0.1-Anwenderhandbuch-DE.md) und
-seine [PDF-Ausgabe](docs/guides/LAIS-1.0.1-Anwenderhandbuch-DE.pdf) erklären
+Das [Anwenderhandbuch](docs/guides/LAIS-1.1.0-Anwenderhandbuch-DE.md) und
+seine [PDF-Ausgabe](docs/guides/LAIS-1.1.0-Anwenderhandbuch-DE.pdf) erklären
 Chat, Installation, Modellverwaltung, Speicher, Agenten und Fehlerhilfe.
 Die [Kurzreferenz](lais_quickstart.md) ist die kompakte Bedienungsübersicht.
 
@@ -58,7 +60,9 @@ lais chat
 Zum Beenden den Chat schließen und Strg+C im Serverfenster drücken.
 Allein das Schließen des Browsers beendet die Inferenz nicht.
 
-## Funktionsumfang von 1.0.1
+## Funktionsumfang von 1.1.0
+
+- Umbenennen und Austragen im Katalog, geprüfte Hot-Warm-Kopie, Coding-Fixtures, Benchmark-Nachweise nach Schema 2 und Kontextprüfung mit dem qualifizierten llama.cpp-Paket b13642.
 
 - Geräte-/Profilwahl, explizite Modell- und Kontextoptionen, lokale Inferenz,
   Werkzeugaufruf-Test, Diagnose, Sitzungsprotokolle und Benchmarks.
@@ -79,8 +83,7 @@ Allein das Schließen des Browsers beendet die Inferenz nicht.
 [Storage-Architektur](docs/specs/ARCHITECTURE-STORAGE.de.md),
 [Agentenmatrix](docs/guides/AGENT-MATRIX.de.md) (datierter Vergleich),
 [Teststatus](docs/TESTSTATUS.de.md) und [Änderungshistorie](CHANGELOG.de.md).
-1.0.1 korrigiert ausschließlich die Dokumentationssprachen und
-Versionskennungen; die Programmausgabe bleibt deutsch.
+Die Programmausgabe bleibt deutsch.
 
 ## Sicherheit und Grenzen
 

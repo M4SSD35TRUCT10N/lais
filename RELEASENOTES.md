@@ -1,46 +1,26 @@
-# LAIS 1.0.1 — Documentation fix
+# LAIS 1.1.0 · Limited operational release
 
-[Deutsch](RELEASENOTES.de.md)
+[Deutsch](RELEASENOTES.de.md) · 30 December 2026 · Windows 11 x64 · ISC
 
-22 December 2026 · Windows 11 x64 · ISC license
+Enrico Lefass approved this release from K10-15F2E2800206 for the documented scope. **N2 remains BLOCKED for unrestricted operation.** Recovery after an actual host restart or physical power loss under load has not been qualified. Preserve the source, authorization records, journals and backup. A process restart cannot establish host-level recovery.
 
-This maintenance release establishes separate, consistent English and German
-documentation, including the complete user manual in Markdown and PDF.
-English is the default repository documentation language. German companions
-use `.de.md`; the installed quickstart contains clearly separated English
-and German sections.
+## Changes since 1.0.1
 
-The launcher differs from 1.0.0 only in its three version identifiers.
-CLI commands, actual German console output, tests, configuration schemas,
-storage safety rules, model and agent behavior remain unchanged. No new
-runtime or dependencies. The release includes no third-party binaries,
-models, private configuration, raw logs or private development history.
+- Rename a canonical ID or unregister metadata without moving model files. Demote copies a verified bundle from Hot to Warm and keeps Hot. A pending transaction blocks the destination even if its journal disappears.
+- Enroll separate coding benchmark work directories with immutable reference inputs. Schema 2 records independent checks, outcomes and human interventions. Tool discovery and skill delivery have separate evidence.
+- Check effective context, output reservations and cache settings. The default RAM prompt cache is 1024 MiB. Explicit zero disables it on the qualified profile. KV and OS caches remain separate.
+- Validate OpenCode 2.x through the authorized executable's bounded version output. Bun metadata alone cannot authorize a launch.
 
-## Highlights inherited from 1.0.0
+## Before upgrading
 
-- Central tools directory with confirmed, SHA-256-checked downloads and
-  updates, compact progress, GPU profiles, explicit model and context
-  options, applicable MTP support, local API and browser chat.
-- Optional OpenCode, Apogee and Crush adapters.
-- Stable model IDs, user-defined aliases and full bundle hashes.
-- Hot/Warm/Cold storage, marker-based Warm resolution, adaptive and
-  explicit copy/protection policies, controlled recovery and opt-in reclaim.
-- Diagnostics and fully offline regression tests with numbered synthetic scenarios.
+Verify `LAIS-v1.1.0.zip` against `LAIS-v1.1.0.zip.sha256`. Extract to a fresh local folder and run `.\lais.cmd selftest`. Finish pending transactions with the trusted launcher that created them before switching. Keep a consistent backup of launcher, quickstart, settings, catalogue and transaction evidence. Use `--plan` first. For rollback stop all operations, reconcile pending work and restore the matching set. Never mix transaction records from different snapshots.
 
-## Upgrade from 1.0.0 (or RC4)
+Start and Doctor require the qualified llama.cpp b13642 Windows x64 Vulkan package, catalogue revision 2 and its 52 components. Keep the last working pair if verification fails. The archive is 31,158,122 bytes with SHA-256 `BC28E0F0D391E16449A807CEA6FF3AB49B036AAAB85C621F5E629D81A30DB3B8`. No independently verified publisher signature is available. Six metadata observations concern size encoded as text, fraction or exponent and singleton lists for tag_name, name and state. Digest and component checks remain mandatory.
 
-Stop active servers, agents and maintenance. Verify the ZIP SHA-256,
-extract into a separate folder, run `lais.cmd selftest`, then
-`lais.cmd setup "<existing tools directory>"`. Confirm replacement and keep
-the launcher/quickstart backup. Check `lais doctor` for 1.0.1 and
-`lais selftest` for exit 0. No tool reinstallation or model migration.
-Rollback: stop operations and restore the previous starter and quickstart.
-Do not manually modify storage markers or transaction files.
+## Acceptance
 
-## Evidence and scope
+The independent matrix records **74 PASS, 0 FAIL, 5 BLOCKED**. N1 covers an isolated fresh setup and rollback with process-local PATH. N4 covers limited local inference and cache comparison on a 4B model. Neither establishes production migration or general capacity.
 
-Native RC4 acceptance and production archive checks are documented in
-[test status](docs/TESTSTATUS.md). The independent 1.0.1 development
-check is recorded there separately; it is not native Windows acceptance.
-The feature set remains frozen. Original screenshots will follow separately.
-See [documentation](docs/README.md) and [changelog](CHANGELOG.md).
+The owner accepts N3 technically with procedural deviations. The interactive OpenCode run passed 15/15 unchanged checks. Five project permissions persisted despite the one-time approval procedure. The exact approval count is unverified. Three shell syntax failures contradict the reported zero failures. The result cannot substantiate strictly one-time approvals or unattended performance. The retired lab must stay isolated until protected backup is confirmed.
+
+Open items alongside N2 are F1a (contract chronology), E12 (additional coverage contract), K8 (automatic skill and shell handoff) and N5 (optional profiling). See [operating instructions](docs/guides/CANDIDATE.md), [test status](docs/TESTSTATUS.md) and [change history](CHANGELOG.md). Deployment remains separate.

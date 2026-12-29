@@ -1,6 +1,22 @@
-# LAIS — Storage tiering (1.0.x)
+# LAIS — Storage tiering (1.1.0)
 
 [Deutsch](ARCHITECTURE-STORAGE.de.md)
+
+## 1.1.0 lifecycle
+
+See [commands and recovery](../guides/CANDIDATE.md). Under the exclusive local lock a bounded schema 1 .lais-lifecycle.json binds selector, IDs, operation, configuration and catalogue hashes before and after the change. The launcher blocks managed access until matching recovery. The journal precedes atomic publication of .lais-epoch-ID.json records for both affected IDs and the catalogue. Completion verifies the committed image and epochs. Preserve epoch files even after unregister. Without an epoch a legacy record still applies. With an epoch only matching receipts count. The digest detects inconsistent state and assumes trusted local ownership. Demote uses copy-1-2. Schema 2 transfer and reclaim journals require exact scalar types, ID, action, manifest fingerprint, epoch binding and token. Manifest members require exact names, role strings, positive integer lengths and SHA-256. A separate .lais-intent-TOKEN.json in the trusted local catalogue directory binds each transaction, including schema 1 lifecycle actions, to the SHA-256 of its exact UTF-8 journal bytes. LAIS verifies it before staging, publication, destructive steps and closure. An interruption can leave an orphan proof before journal creation or after removal. A proof alone never authorizes recovery.
+
+### K3 source eligibility
+
+Status, plans, verification, adoption, source selection and opening a backup check both the target journal and the trusted local active slot. Either blocks the affected copy, including malformed records. Active authorization without a journal still means Pending. A retired ticket with a journal permits only matching cleanup. After journal removal the retired ticket alone confers no authority. Only an independently checked copy on a policy-permitted tier may be used for automatic fallback. Explicit selection never falls back.
+
+### K2 authorization and cleanup
+
+The local catalogue also holds one active schema 1 record per ID and target tier (.lais-active-ID-TIER.json) or one catalogue record (.lais-active-catalog.json). Its slot, token and journal hash must match exactly. The exclusive lock covers reservation, journal publication and work. A confirmed failure before publication releases only a matching reservation. A process kill in this interval can leave a reservation without a journal. Preserve it for owner investigation. Never fabricate missing evidence.
+
+Before removing the journal, LAIS atomically renames the active file in the same directory to .lais-retired-TOKEN.json. This consumes permission to change data. With the journal still present, matching recovery may verify the completed state and finish metadata cleanup only. A retired reclaim refuses any new bundle member or residence. Journal removal precedes deletion of the retired record and digest proof. An orphan proof after a sharing violation grants no authority, even with an exact copy of the old journal. The absence of both active and retired records blocks replay. Checksum staging, publication and cleanup each require renewed validation. These checks do not isolate concurrent native writers.
+
+Preserve proofs, journals and stages. Before switching, resolve older pending operations with the corresponding trusted launcher after owner verification. Schema 1 transfer journals lack this proof and cannot be resumed by the new launcher. Existing catalogue and storage schemas remain unchanged. The local proof detects journal changes under trusted local ownership. It cannot authenticate against writers controlling both locations, prevent every concurrent filesystem race or guarantee durability across volumes.
 
 **Date:** 22 December 2026 · implementation 1.0.0 (based on RC4), unchanged in 1.0.1.
 **Authoritative requirements:** approved adaptive design; historical LAIS-0.6.0-TASK.md.

@@ -3,12 +3,24 @@
 [Deutsch](README.de.md)
 
 ## Usage
- 
-- [English user manual (Markdown)](guides/LAIS-1.0.1-User-Manual-EN.md)
-- [English user manual (PDF)](guides/LAIS-1.0.1-User-Manual-EN.pdf)
 
-- [German user manual (Markdown)](guides/LAIS-1.0.1-Anwenderhandbuch-DE.md)
-- [German user manual (PDF)](guides/LAIS-1.0.1-Anwenderhandbuch-DE.pdf)
+- [K10 OpenCode version evidence](guides/K10.md)
+- [K9 package evidence and setup pin](guides/K9.md)
+- [K8 capability contract and limitations](guides/K8.md)
+- [K7 before the NO-GO](guides/K7.md)
+- [K6 correction before the NO-GO](guides/K6.md)
+- [K5 correction before the NO-GO](guides/K5.md)
+- [K4 correction before the NO-GO](guides/K4.md)
+- [K3 correction](guides/K3.md)
+- [K2 correction](guides/K2.md)
+
+- [Correction report and requirement matrix](guides/CORRECTION.md)
+ 
+- [English user manual (Markdown)](guides/LAIS-1.1.0-User-Manual-EN.md)
+- [English user manual (PDF)](guides/LAIS-1.1.0-User-Manual-EN.pdf)
+
+- [German user manual (Markdown)](guides/LAIS-1.1.0-Anwenderhandbuch-DE.md)
+- [German user manual (PDF)](guides/LAIS-1.1.0-Anwenderhandbuch-DE.pdf)
 - [Quickstart](../lais_quickstart.md) — also copied by setup
 - [FAQ](FAQ.md) — common operational questions
 - [Agent matrix](guides/AGENT-MATRIX.md) — dated comparison, not a feature guarantee
@@ -32,9 +44,12 @@
 - [Agent workflow](agents/README.md)
 - [Agent handoff state](agents/STATE.md)
 - [Agent task template](agents/TASK-TEMPLATE.md)
-- [Queued 1.1 storage lifecycle task](agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.md) — requires separate authorization
-- [Queued 1.1.0 coding benchmark fixtures task](agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.md) — requires separate authorization
-- [Queued 1.1.0 coding benchmark evidence task](agents/LAIS-1.1-BENCHMARK-EVIDENCE-TASK.md) — requires separate authorization
+- [1.1 storage lifecycle task](agents/LAIS-1.1-STORAGE-LIFECYCLE-TASK.md)
+- [1.1.0 coding benchmark fixtures task](agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.md)
+- [1.1.0 coding benchmark evidence task](agents/LAIS-1.1-BENCHMARK-EVIDENCE-TASK.md)
+- [Execution capabilities](agents/LAIS-1.1-EXECUTION-CAPABILITIES-TASK.md)
+- [Context and cache](agents/LAIS-1.1-CONTEXT-CACHE-TASK.md)
+- [1.1.0 operating guide](guides/CANDIDATE.md)
 - [Repository rules](../AGENTS.md)
 
 ## Private local history

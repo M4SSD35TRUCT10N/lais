@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md)
 
-**Umfang:** Implementierungsstand 1.0.x, Windows 11 x64.
+**Umfang:** Implementierungsstand 1.1.0, Windows 11 x64.
 
 LAIS ist deterministische Orchestrierung, nicht die Inferenzengine oder der
 Coding-Agent. Die Root-Datei `lais.cmd` enthält einen CMD-Bootstrap und

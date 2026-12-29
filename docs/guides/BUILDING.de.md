@@ -2,7 +2,7 @@
 
 [English](BUILDING.md)
 
-LAIS 1.0.x erfordert keine Kompilierung. Der veröffentlichte Quellcode ist
+LAIS 1.1.0 erfordert keine Kompilierung. Der veröffentlichte Quellcode ist
 `lais.cmd` mit eingebettetem Windows PowerShell 5.1 und .NET.
 Starter und `lais_quickstart.md` im Root zusammenhalten.
 

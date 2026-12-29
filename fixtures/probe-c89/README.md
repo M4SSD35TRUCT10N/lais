@@ -13,4 +13,4 @@ Keep this directory as a reference. Copy only the three input files into a new d
 
 The baseline was compiled and run on Linux with GCC and strict C89 flags on 23 December 2026: compilation succeeded, the intentionally defective implementation passed 5/15 cases and returned exit status 1. This is a before-state check, not a successful solution or native Windows acceptance.
 
-LAIS 1.0.1 retains its existing benchmark directory guard; this repository fixture does not change it. Configurable preparation and inclusion in the 1.1.0 distribution are specified in the [queued task](../../docs/agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.md). Do not ship a corrected solution, generated executables, local agent settings, credentials or logs.
+LAIS 1.1.0 includes this reference. Enroll work directories with [lais bench fixtures](../../docs/guides/CANDIDATE.md). Never ship a corrected solution, generated executables, local agent settings, credentials or logs.

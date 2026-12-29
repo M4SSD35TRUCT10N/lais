@@ -13,4 +13,4 @@ Dieses Verzeichnis als Referenz erhalten. Für jeden Lauf nur die drei Eingabeda
 
 Der Ausgangsstand wurde am 23. Dezember 2026 unter Linux mit GCC und strikten C89-Schaltern kompiliert und ausgeführt: Kompilierung erfolgreich, absichtlich fehlerhafte Implementierung 5/15 bestandene Fälle und Exitstatus 1. Das ist eine Vorabprüfung, keine erfolgreiche Lösung oder native Windows-Abnahme.
 
-LAIS 1.0.1 behält seine bestehenden Benchmark-Verzeichnisprüfungen; diese Repository-Fixture ändert sie nicht. Konfigurierbare Vorbereitung und Aufnahme in die 1.1.0-Distribution sind im [vorgemerkten Auftrag](../../docs/agents/LAIS-1.1-BENCHMARK-FIXTURES-TASK.de.md) spezifiziert. Keine korrigierte Lösung, erzeugten Executables, lokalen Agenteneinstellungen, Zugangsdaten oder Logs ausliefern.
+LAIS 1.1.0 enthält diese Referenz. Arbeitsverzeichnisse über [lais bench fixtures](../../docs/guides/CANDIDATE.de.md) registrieren. Keine korrigierte Lösung, erzeugten Executables, lokalen Agenteneinstellungen, Zugangsdaten oder Logs ausliefern.
