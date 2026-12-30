@@ -82,3 +82,85 @@ ausdrücklicher Freigabe beginnen.
 Forschungsreferenzen: [Tuning und Platzierung](https://github.com/JustVugg/colibri/blob/main/docs/tuning.md),
 [Benchmark-Protokoll](https://github.com/JustVugg/colibri/blob/main/docs/benchmarking.md),
 [Cluster-Modus](https://github.com/JustVugg/colibri/blob/main/docs/cluster.md).
+
+## Nach 1.1.0 — maschinenlesbare Capability-Verträge (2026-12-30)
+
+**Offener Backlog.** Diese Anforderungen präzisieren den Vorschlag vom
+25.12.2026. Die Umsetzung erfordert eine gesonderte Architekturentscheidung
+und einen freigegebenen Meilenstein. Launcher, C2-Abnahmekriterien,
+Gates N1–N4 und die begrenzte Betriebsfreigabe für 1.1.0 bleiben unverändert.
+N2 bleibt offen.
+
+Synthetische Abnahmetests für 1.1.0 zeigten, wie Aliase, Zeilenumbrüche,
+Optionsverweise in Klammern, widersprüchliche Deklarationen und Negationen
+die Backend-Hilfe mehrdeutig machen können. Die Tests haben keinen Fehler
+eines installierten Backends nachgewiesen.
+
+- Entscheidungen MÜSSEN versionierte, größenbegrenzte INI-Capability-Profile
+  verwenden. Qualifizierte Backend- und Versionsadapter dürfen verifizierte,
+  strukturierte Nachweise liefern. Hilfetexte dürfen Diagnosen ergänzen.
+  Ihre freie Interpretation DARF weder Berechtigungen erteilen noch
+  Unterstützung nachweisen.
+- Der LAIS-Updatepfad MUSS INI-Profile automatisch migrieren. Vor der
+  Verwendung die Integrität des Updates und der Migrationsregeln prüfen.
+  Quellschema validieren, Originalbytes und Benutzereinstellungen sichern
+  und das vorbereitete Ergebnis vor der Aktivierung gegen das Zielschema
+  prüfen. Bei Fehler oder Unterbrechung die letzte verifizierte Fassung
+  erhalten oder wiederherstellen. Upgrade, Wiederholung, Manipulation,
+  Unterbrechung und bytegenaues Rollback testen.
+- Die deklarierten Typen aller externen Metadaten vor der Verwendung prüfen.
+  Typabweichungen ohne automatische Konvertierung ablehnen, auch Zeichenketten
+  als Zahlen oder Wahrheitswerte. Fehlende Werte, Nullwerte und unerwartete
+  Arrays oder Objekte testen.
+- Strikte Grammatik, Kodierung, Längen- und Zahlengrenzen, Pflichtfelder,
+  eindeutige Schlüssel/Abschnitte, kanonische Serialisierung, enumerierte
+  Zustände (SUPPORTED, UNSUPPORTED, UNKNOWN), typisierte Wertebereiche und
+  explizite Bedeutung von Null-/Deaktivierungswerten spezifizieren.
+  Ungültige, fehlende, veraltete, widersprüchliche oder mehrdeutige
+  Pflichtevidenz ablehnen. Stille Defaults, Trunkierungen, Fallbacks und
+  teilweise Hochstufung von Fähigkeiten ausschließen.
+- Capability-Evidenz an die tatsächliche Executable-Identität (aufgelöster
+  Pfad, Version/Build und gegebenenfalls Integritätshash), Backend/Gerät,
+  Adapter-/Schema-Revision, Qualifikationsherkunft und effektive Einstellungen
+  binden. Benutzereingaben beschreiben die Sollkonfiguration und können
+  keine Unterstützung nachweisen. Bei Identitäts- oder Konfigurationsänderungen
+  die Nachweise verwerfen.
+  Neuentdeckung nur lesend und soweit erforderlich separat autorisiert.
+  Fähigkeit, Berechtigung und tatsächlichen Laufzeiterfolg getrennt behandeln.
+- ISO C89 als Grundlage deterministischer Funktionsverträge verwenden.
+  Parsing, Validierung, Fähigkeitsermittlung, Planung und Ausführung trennen.
+  Für jede Funktion Eingaben, Ausgaben, Grenzen, Fehlercodes, Besitzregeln und
+  Seiteneffekte festlegen. Validierung und Entscheidung DÜRFEN KEINE Prozess-
+  oder Speicheränderungen auslösen. Bei gleichen Nachweisen MÜSSEN `start`,
+  `doctor` und `devices` denselben Capability-Status mit derselben Begründung
+  liefern. Die Ausführung erfordert einen validierten Plan und eine
+  unabhängige Freigabe.
+- Nach 1.1.0 eine ISO-C89-Single-Binary-Implementierung oder kleine gemeinsam
+  nutzbare C89-Komponente evaluieren, ohne den laufenden Launcher zu ändern
+  oder Python-/Node-/Paketmanager-Abhängigkeiten einzuführen. Sicherheit
+  anhand des formalen Vertrags und durch Tests seiner Invarianten prüfen.
+  CLI-/Konfigurationskompatibilität und
+  Storage-/Recovery-Invarianten erhalten.
+- Die vorgeschlagenen Abnahmetests erfordern reale lesende Identitäts- und Capability-Evidenz,
+  positive/negative/Grenzfall-Fixtures, Schema-Roundtrips, Duplikate/Unbekannt/
+  Überlauf/Trunkierung, veraltetes oder ausgetauschtes Executable,
+  widersprüchliche Evidenz sowie Formatäquivalenztests (metamorphische Tests)
+  für verbleibende menschenlesbare Adapter. Fehlende Pflichtfähigkeit
+  blockiert die Ausführung. Übereinstimmung aller drei Befehle und
+  Seiteneffektfreiheit bei Ablehnung prüfen. Alle bisherigen Regressionen
+  erhalten. Synthetische Evidenz von separat autorisierter nativer
+  Qualifikation trennen. Keine produktiven Modell-, NAS-, Installations-
+  oder Downloadoperationen im Rahmen dieses Entwurfs.
+
+Versionierte Capability- und Abnahmeschnittstellen
+nach dem Release mit NUNTIUS abstimmen, ohne neue Abhängigkeit oder
+Vertrauensbeziehung.
+
+## Künftige Test- und Nachweisverzeichnisse
+
+Alle künftigen Testläufe und Nachweise MÜSSEN unter `C:\Temp\LAIS\<Version>\`
+liegen. Kandidaten gehören nach `Candidates\`, unabhängige Prüfungen nach
+`Reviews\`, native Abnahmen nach `Native\` und Abschlussunterlagen nach
+`Closure\`. Das Projektverzeichnis `dist\` bleibt ausschließlich
+Distributionsartefakten vorbehalten. Die Regel lässt bestehende Nachweise
+an ihrem bisherigen Ort.

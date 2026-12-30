@@ -75,3 +75,75 @@ Start this research only after explicit authorization.
 Research references: [tuning and placement](https://github.com/JustVugg/colibri/blob/main/docs/tuning.md),
 [benchmark protocol](https://github.com/JustVugg/colibri/blob/main/docs/benchmarking.md),
 [cluster mode](https://github.com/JustVugg/colibri/blob/main/docs/cluster.md).
+
+## After 1.1.0 — machine-readable capability contracts (2026-12-30)
+
+**Open backlog.** These requirements refine the proposal of 2026-12-25.
+Implementation requires a separate architecture decision and an approved
+milestone. The launcher, C2 criteria, N1–N4 gates and limited operational
+approval for 1.1.0 remain unchanged. N2 remains open.
+
+Synthetic acceptance tests for 1.1.0 showed how aliases, line breaks,
+bracketed option references, conflicting declarations and negations can
+make backend help ambiguous. The tests established no fault in an installed
+backend.
+
+- Decisions MUST use versioned, size-limited INI capability profiles.
+  Qualified backend and version adapters may supply verified structured
+  evidence. Help text may inform diagnostics. Free-form interpretation of
+  help MUST NOT grant permission or establish support.
+- The LAIS update path MUST migrate INI profiles automatically. Verify the
+  integrity of the update and migration rules before use. Validate the source
+  schema, preserve the original bytes and user settings, then validate the
+  staged result against the target schema before activation. On failure or
+  interruption, retain or restore the last verified version. Test upgrades,
+  repeat runs, tampering, interruption and byte-for-byte rollback.
+- Validate the declared types of all external metadata before use. Reject
+  type mismatches without coercion, including strings supplied as numbers
+  or booleans. Test missing values, nulls and unexpected arrays or objects.
+- Define a strict grammar, encoding, length and numeric limits, required
+  fields, key/section uniqueness, canonical serialization, enumerated
+  states (SUPPORTED, UNSUPPORTED, UNKNOWN), typed ranges and explicit
+  semantics of zero/disabled values. Reject invalid, missing, stale,
+  contradictory or ambiguous required evidence. Prohibit silent defaults,
+  truncation, fallback and partial capability promotion.
+- Bind capability evidence to actual executable identity (resolved path,
+  version/build and integrity hash where applicable), backend/device,
+  adapter/schema revision, qualification provenance and effective settings.
+  User edits express desired settings and cannot prove support.
+  Invalidate on identity/configuration drift. Rediscovery is read-only and
+  separately authorized where required. Keep capability separate from
+  authorization and actual runtime success.
+- Use ISO C89 as the basis for deterministic function contracts. Separate
+  parsing, validation, capability assessment, planning and execution.
+  Define inputs, outputs, bounds, error codes, ownership and side effects
+  for each function. Validation and decisions MUST have no process or
+  storage side effects. For identical evidence, `start`, `doctor` and
+  `devices` MUST return the same capability state and reason. Execution
+  requires a validated plan and independent authorization.
+- Evaluate an ISO C89 single-binary implementation or a small shared
+  C89 component after 1.1.0 without changing the existing launcher or
+  introducing Python/Node/package-manager dependencies. Verify safety
+  through the formal contract and tests of its invariants.
+  Preserve CLI/config compatibility and storage/recovery invariants.
+- Proposed acceptance tests require real read-only backend identity and
+  capability evidence, positive/negative/boundary fixtures, schema
+  roundtrips, duplicates/unknowns/overflow/truncation, stale or substituted
+  executable, conflicting evidence, and formatting-equivalence
+  (metamorphic) tests for any remaining human-text adapter. A missing
+  required capability blocks execution. Check agreement across all three
+  commands and absence of side effects on rejection. Retain all earlier
+  regressions. Separate synthetic evidence from separately authorized native
+  qualification. No production model, NAS, installation or download
+  operations as part of this design task.
+
+Coordinate the versioned capability and acceptance interfaces
+with NUNTIUS after release, without a new dependency or trust relationship.
+
+## Future test and evidence directories
+
+All future test runs and evidence MUST use `C:\Temp\LAIS\<Version>\`.
+Place candidate builds in `Candidates\`, independent reviews in `Reviews\`,
+native acceptance runs in `Native\` and closure records in `Closure\`.
+Reserve the project's `dist\` directory exclusively for distribution
+artifacts. This convention leaves existing evidence in place.
