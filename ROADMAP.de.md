@@ -164,3 +164,35 @@ liegen. Kandidaten gehören nach `Candidates\`, unabhängige Prüfungen nach
 `Closure\`. Das Projektverzeichnis `dist\` bleibt ausschließlich
 Distributionsartefakten vorbehalten. Die Regel lässt bestehende Nachweise
 an ihrem bisherigen Ort.
+
+## Nach 1.1.0 — Benchmark-Nachweise nachschärfen (2026-12-30)
+
+**Offener Backlog; ausschließlich Dokumentation.** Beim erfolgreichen
+Muse-Glimmer-1.5-Lauf von probe-c89/v1 wurden zwei verbleibende
+Nachweismängel festgestellt. Den abgenommenen Lauf nicht umdeuten und die
+Freigabe von 1.1.0 nicht ändern. N2 bleibt offen. Umsetzung nur in einem
+gesondert freigegebenen Meilenstein.
+
+- **Agenten-Programmidentität.** Das Benchmarkfeld `agent_version`
+  enthielt Bun PE ProductVersion 1.4.4, obwohl die verifizierte
+  OpenCode-Programmversion 2.6.7 war. Dieselbe autoritative,
+  identitätsgebundene Programmevidenz wie bei Doctor, Update und
+  Agentenvorprüfung auch für Benchmark-Belege verwenden; Laufzeit-/
+  Produktversion und Quelle separat erfassen. Unbekannte oder
+  widersprüchliche Programmevidenz darf nicht als verifizierte
+  Programmversion ausgewiesen werden. Abweichende Programm-/Laufzeitversion,
+  fehlende/veraltete Evidenz, ausgetauschte EXE, Wiederholung und
+  Kompatibilität historischer Schema-2-Belege testen; Originale erhalten.
+- **Effektives Laufzeitprofil.** Angeforderter Kontext 16384 und Q8_0-KV
+  wurden erfasst, effektiver Kontext/KV und tatsächliche Platzierung waren
+  unbekannt. Native Laufzeitevidenz erfassen und an die konkrete
+  Serversitzung, EXE, Modell-/Bundle-Identität und das Profil binden.
+  Soll- und Istwerte für Kontext, K/V-Typen, Cache-Einstellungen,
+  tatsächlich genutzte Geräte/Layer-Verteilung, CPU-Fallback und beobachteten
+  RAM/VRAM trennen; Momentaufnahmen sind keine Spitzenmessungen.
+  Fehlende, veraltete, mehrdeutige oder widersprüchliche Evidenz bleibt
+  UNKNOWN/null mit Herkunft und Begründung. Keine Fähigkeit aus Sollwerten
+  oder erfolgreicher Textantwort ableiten. Synthetische und gesondert
+  autorisierte reale Starts, fehlende Logs, Prozessaustausch, Konflikte
+  und Fallback testen; bestehende Benchmarkintegrität, Zeitmessung und
+  Abnahmeregeln unverändert erhalten.
