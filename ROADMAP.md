@@ -147,3 +147,31 @@ Place candidate builds in `Candidates\`, independent reviews in `Reviews\`,
 native acceptance runs in `Native\` and closure records in `Closure\`.
 Reserve the project's `dist\` directory exclusively for distribution
 artifacts. This convention leaves existing evidence in place.
+
+## After 1.1.0 — benchmark evidence follow-up (2026-12-30)
+
+**Open backlog; documentation only.** During the successful Muse Glimmer 1.5
+probe-c89/v1 run two remaining evidence defects were identified. Do not
+reinterpret the accepted run or change the 1.1.0 release approval. N2 stays
+open. Implement only in a separately approved milestone.
+
+- **Agent program identity.** The benchmark's `agent_version` reported Bun
+  PE ProductVersion 1.4.4 even though the verified OpenCode program version
+  was 2.6.7. Use the same authoritative, identity-bound program version
+  evidence as Doctor, update and agent preflight for benchmark records;
+  store runtime/product version and source separately. Unknown or
+  conflicting program evidence must not become a verified program version.
+  Test differing program/runtime versions, unavailable/stale evidence,
+  substituted executables, repeated runs and compatibility with historical
+  schema-2 records; preserve original evidence.
+- **Effective runtime profile.** Requested context 16384 and Q8_0 KV were
+  recorded, but effective context/KV and actual placement were unknown.
+  Collect and bind native runtime evidence to the exact server session,
+  executable, model/bundle and profile. Distinguish requested from effective
+  context, K/V types, cache settings, actual devices/layer allocation,
+  CPU fallback and observed RAM/VRAM; snapshots are not peak measurements.
+  Missing, stale, ambiguous or contradictory evidence remains UNKNOWN/null
+  with provenance and reasons. Never infer capability from requested values
+  or a successful text response. Test synthetic and separately authorized
+  real startup, missing logs, replaced processes, conflict and fallback;
+  preserve existing benchmark integrity, timing and acceptance rules.
