@@ -196,3 +196,64 @@ gesondert freigegebenen Meilenstein.
   autorisierte reale Starts, fehlende Logs, Prozessaustausch, Konflikte
   und Fallback testen; bestehende Benchmarkintegrität, Zeitmessung und
   Abnahmeregeln unverändert erhalten.
+
+## 1.2.0 — Cold-Katalogregistrierung und DSpark (2027-01-01)
+
+**Offener Backlog; ausschließlich Dokumentation.** Zielrelease 1.2.0. Umsetzung
+erst nach gesondert freigegebener Spezifikation und Abnahmemeilenstein. Die
+Storage-/Sicherheitsarchitektur, alle bestehenden Abnahme-Gates und die
+begrenzte Betriebsfreigabe von 1.1.0 bleiben unverändert; N2 bleibt offen.
+Download und Verifizierung von DeepSeek V4.1 Flash 1214 IQ2_XXS und MXFP4
+stehen noch aus; keine Modell- oder Backend-Qualifikation vor Eigentümernachweis.
+
+- **LAIS-1.2-COLD-REGISTER — explizite Erstregistrierung aus Tier 3.**
+  Kontrollierte Alternative zur Erstadoption aus Tier 1/2 für vollständige,
+  bereits archivierte Bundles spezifizieren, ohne Modellkopie in den lokalen
+  Speicher. Pläne bleiben lokal und offline; Ausführung verlangt explizite
+  Bestätigung, das konfigurierte und adoptierte Cold-Root samt Marker, eine
+  ruhende Inferenzumgebung, den bestehenden exklusiven Katalog-Lock,
+  vollständige Split-Dateien, strikte Manifest-/Rollen-/Namen-/Größenprüfung,
+  passende Cold-SHA-256-Begleitdateien und einen frischen vollständigen
+  SHA-256-Lesedurchlauf jeder erforderlichen Datei. Bei bereitgestelltem
+  Herausgebermanifest erwartete Hashes und fixierte Revision unabhängig
+  validieren und binden; Begleitdateien allein belegen keine Herkunft.
+  Fehlende, beschädigte, mehrdeutige, ausgetauschte oder kollidierende Dateien,
+  unsichere Pfade/Reparse Points, falsche Marker und offene Transaktionen
+  ablehnen. Bestehende Journal-/Intent-/Epoch-Mechanismen, atomare
+  Katalogpublikation, Recovery, Besitz-, Policy- und unabhängig verifizierte
+  Backup-Schutzregeln erhalten. Kein Scan-Import, keine stille Adoption,
+  Speicherübertragung, Quelländerung, Löschung, Reclaim oder
+  Berechtigungserweiterung. Ein reiner Cold-Katalogeintrag ist keine
+  Inferenzquelle: Start ausschließlich aus einer vollständig verifizierten
+  lokalen Tier-1/2-Kopie nach explizitem unterstütztem Pull/Promote;
+  kein NAS- oder Netzwerkdownload-Fallback.
+- **LAIS-1.2-DSPARK — unabhängig qualifizierte spekulative Draft-Unterstützung.**
+  DSpark als eigenständige typisierte Draft-Rolle und explizite
+  Laufzeitfähigkeit spezifizieren, nicht als Dateinamenheuristik oder
+  Synonym für bestehendes MTP. Hauptmodell-/Draft-Paarung, unveränderliche
+  Modellidentitäten/Revisionen, vollständige Manifeste, Architektur,
+  Tokenizer-Kompatibilität sowie tatsächliche Backend-EXE/Build/Gerät und
+  verifizierte strukturierte Capability-Evidenz prüfen. Nicht unterstützte,
+  unbekannte, mehrdeutige oder unpassende Kombinationen sicher ablehnen;
+  keine automatische Aktivierung, Downloads, Backend-Ersetzung, stille
+  MTP-Substitution oder aus freiem Hilfetext abgeleitete Laufzeitflags.
+  Eindeutigen Bundle-Dateibesitz bewahren: gemeinsamer Drafter für mehrere
+  Quantisierungen darf Kollisions-, Verifikations- und Lifecycle-Schutz
+  nicht umgehen; separate Kopien nutzen oder vor Shared-File-Unterstützung
+  ein gesondert geprüftes explizites Besitzkonzept spezifizieren.
+  Optionale Vision-Dateien begründen keine Vision-Unterstützung.
+  DeepSeek V4.1 Flash 1214 IQ2_XXS und MXFP4 getrennt qualifizieren;
+  bestehendes MTP- und Nicht-Draft-Verhalten erhalten.
+
+Abnahme: unabhängige Positiv-, Negativ-, Grenzfall- und Unterbrechungs-/
+Recovery-Fixtures in wegwerfbaren Testverzeichnissen, einschließlich
+unvollständiger Shards, Hash-/Sidecar-Abweichung, fremder Marker,
+Alias-/Namenskollisionen, falscher Draft-Paarung, fehlender Fähigkeiten,
+unterbrochener Publikation und unverändertem Katalog bei Ablehnung.
+Bestehende Regressionen, Local-first-/Offline-Verhalten und sämtliche
+Sicherheitsinvarianten erhalten. Native Abnahme auf realer Hardware erst nach
+Bestätigung der verifizierten Downloads durch den Eigentümer separat
+autorisieren; DSpark aus/an bei identischem Modell, Prompts, Sampling,
+Kontext, Backend und Gerät vergleichen. Effektive Platzierung, TTFT,
+Prefill/Decode, Akzeptanzrate, RAM/VRAM, SSD-I/O und Ausgabekorrektheit
+erfassen. Kein Leistungs- oder Unterstützungsversprechen ohne Evidenz.
