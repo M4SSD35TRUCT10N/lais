@@ -175,3 +175,58 @@ open. Implement only in a separately approved milestone.
   or a successful text response. Test synthetic and separately authorized
   real startup, missing logs, replaced processes, conflict and fallback;
   preserve existing benchmark integrity, timing and acceptance rules.
+
+## 1.2.0 — Cold catalogue registration and DSpark (2027-01-01)
+
+**Open backlog; documentation only.** Target release 1.2.0. Implement only
+against a separately approved specification and acceptance milestone. Preserve
+the storage/security architecture, all existing acceptance gates and the
+limited operational approval of 1.1.0; N2 remains open. The DeepSeek
+V4.1 Flash 1214 IQ2_XXS and MXFP4 downloads and verification are pending
+owner evidence, not an accepted model or backend qualification.
+
+- **LAIS-1.2-COLD-REGISTER — explicit first registration from Tier 3.**
+  Specify a controlled alternative to first adoption from Tier 1/2 for
+  complete, already archived bundles, without copying the model to local
+  storage. Plans remain local and offline; execution requires explicit
+  confirmation, the configured and adopted Cold root/marker, an idle
+  inference environment, the existing exclusive catalogue lock, complete
+  split-file membership, strict manifest/role/name/size validation, matching
+  Cold SHA-256 sidecars and a fresh full SHA-256 read of every required file.
+  Where a publisher manifest is supplied, independently validate and bind
+  its expected hashes and pinned revision; sidecars alone do not prove
+  provenance. Reject missing, corrupt, ambiguous, substituted or colliding
+  files, unsafe/reparse paths, stale markers and pending transactions.
+  Preserve existing journal/intent/epoch, atomic catalogue publication,
+  recovery, ownership, policy and independently verified backup safeguards.
+  No import by scanning, no silent adoption, storage transfer, source
+  modification, deletion, reclaim or permission expansion. A Cold-only
+  catalogue entry is not a local inference source: startup may use only a
+  fully verified local Tier 1/2 copy after an explicit supported pull/promote;
+  no fallback to NAS or network download.
+- **LAIS-1.2-DSPARK — independently qualified speculative draft support.**
+  Specify DSpark as a distinct, typed draft role and explicit runtime
+  capability, not a filename heuristic or a synonym for existing MTP.
+  Verify main/draft pairing, immutable model identities/revisions, complete
+  manifests, architecture, tokenizer compatibility, and the actual backend
+  executable/build/device and verified structured capability evidence.
+  Unsupported, unknown, ambiguous or mismatched combinations must fail
+  closed; no automatic enablement, downloads, backend replacement, silent
+  MTP substitution or runtime flags inferred from free-form help.
+  Preserve unique bundle-file ownership: a shared drafter across
+  quantizations must not bypass collision, verification or lifecycle
+  safeguards; use separate copies or specify a separately reviewed explicit
+  ownership design before any shared-file support. Optional vision assets
+  do not imply vision support. Qualify DeepSeek V4.1 Flash 1214 IQ2_XXS and
+  MXFP4 separately; preserve existing MTP and non-draft behavior.
+
+Acceptance: independent positive, negative, boundary and interruption/recovery
+fixtures on disposable roots, including incomplete shards, hash/sidecar
+mismatch, foreign markers, aliases/collisions, wrong draft pairing, absent
+capabilities, interrupted publication and unchanged catalogue on rejection.
+Retain existing regressions, local-first/offline behavior and all security
+invariants. Separately authorize native acceptance on real hardware only
+after the owner confirms the verified downloads; compare DSpark off/on
+using matched model, prompts, sampling, context, backend and device, recording
+effective placement, TTFT, prefill/decode, acceptance rate, RAM/VRAM, SSD
+I/O and output correctness. No claimed speed or support before evidence.
